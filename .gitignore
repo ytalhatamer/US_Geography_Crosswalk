@@ -205,3 +205,11 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# Downloaded Geocorr crosswalks and the built Parquet store (regenerate with pipeline/)
+crosswalks/*.csv
+crosswalks/*.part
+crosswalks/_manifest.jsonl
+!crosswalks/CensusBlockGroup_CensusTract_Population_EXAMPLE.csv
+data/
+.DS_Store
