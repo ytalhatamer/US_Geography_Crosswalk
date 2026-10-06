@@ -9,6 +9,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from backend.errors import ApiError
 from backend.services import crosswalk_service
 
 COLUMNS = ["source_geoid", "source_name", "target_geoid", "target_name",
@@ -66,7 +67,7 @@ def test_parquet_matches_csv(client):
     assert r.headers["content-disposition"] == 'attachment; filename="ZCTA_County_Population.parquet"'
     assert table.column_names == COLUMNS
     assert table.schema.field("source_geoid").type == pa.string()
-    assert table.num_rows == len(rows) == 4
+    assert table.num_rows == len(rows) == 5
     assert table.column("target_geoid").to_pylist() == [x["target_geoid"] or None for x in rows]
 
 
@@ -131,6 +132,7 @@ def test_state_filter_rejected_when_no_side_has_a_state(store_dir):
     from backend.database import Store
     store = Store(store_dir)
     store.available_pairs.add(("Population", "ZCTA", "CBSA"))
-    with pytest.raises(crosswalk_service.InvalidRequest, match="state filter not supported"):
+    with pytest.raises(ApiError) as exc:
         crosswalk_service.export_query(store, "Population", "ZCTA", "CBSA", "01")
+    assert exc.value.spec.code == "STATE_FILTER_UNSUPPORTED"
     store.close()

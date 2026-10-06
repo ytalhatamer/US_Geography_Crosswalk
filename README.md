@@ -91,17 +91,33 @@ The build fails if:
 
 ### 3. Run the API
 ```bash
-.venv/bin/uvicorn backend.main:app --workers 2      # docs at http://localhost:8000/docs
+.venv/bin/uvicorn backend.main:app --workers 2
 ```
+
+**Documentation** (all generated from the same OpenAPI spec, so they can't drift apart):
+- **http://localhost:8000/reference**: the main API reference. It uses a two-panel layout in the style of Stripe and Twilio (rendered by [Scalar](https://scalar.com)), with a quickstart, a GEOID guide, real request/response examples, generated curl/Python/JS snippets and a "Test Request" button.
+- **http://localhost:8000/errors**: every error code, with a direct anchor for each (e.g. `/errors#INVALID_GEOID`).
+- **/docs** (Swagger UI), **/redoc** and **/openapi.json** for tooling.
 Environment variables: `CROSSWALK_DATA_DIR` (default `./data`), `CROSSWALK_CORS_ORIGINS` (comma-separated), `DUCKDB_THREADS`, `DUCKDB_MEMORY_LIMIT` (default `2GB`).
 
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/v1/geographies` | Geography types, weights, loaded pair count |
 | `GET /api/v1/geographies/{type}?q=&state=&limit=&offset=` | Search GEOIDs by prefix or name |
+| `GET /api/v1/geoids/{geoid}` | Which geography types use this code (e.g. `01001` = County *and* ZCTA) |
 | `GET /api/v1/crosswalk/{source}/{target}?ids=a,b&weight=Population` | Crosswalk rows for up to 1000 source GEOIDs |
 | `POST /api/v1/crosswalk/{source}/{target}` `{"ids": [...], "weight": "..."}` | Same, up to 50,000 ids |
 | `GET /api/v1/crosswalk/{source}/{target}/export?format=csv\|parquet&state=01` | Whole pair (or one state), streamed |
+
+**County vs ZCTA codes.** Both are 5 digits, and 1,506 codes are both, e.g. `01001` is Autauga County, AL **and** ZCTA 01001 in Agawam, MA. The geography in the URL decides which one is meant, and the API never mixes them: names, joins and state filters are all scoped to the geography type. IDs with the wrong number of digits are rejected with `INVALID_GEOID`; `GET /api/v1/geoids/{geoid}` shows every meaning of a code.
+
+**Errors** are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`application/problem+json`) with a stable `code` to branch on:
+```json
+{"type": "/errors#PAIR_NOT_AVAILABLE", "title": "Crosswalk not available", "status": 404,
+ "code": "PAIR_NOT_AVAILABLE", "detail": "No LandArea crosswalk for ZCTA -> CBSA.",
+ "instance": "/api/v1/crosswalk/ZCTA/CBSA"}
+```
+The codes are `VALIDATION_ERROR` (422), `INVALID_GEOID` (422), `EMPTY_IDS` (400), `TOO_MANY_IDS` (400), `SAME_GEOGRAPHY` (400), `STATE_FILTER_UNSUPPORTED` (400), `PAIR_NOT_AVAILABLE` (404), `NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405) and `INTERNAL_ERROR` (500). See `/errors` for when each one happens.
 
 **Export notes**
 - `state` keeps the pieces located in that state. For a ZCTA or CBSA source, the filter applies to the target's GEOID. A ZCTA crossing a state line then shows only its in-state pieces, and its afact is still its share of the whole ZCTA. Pairs where neither side has a state code (e.g. ZCTA → CBSA) return 400.
@@ -131,5 +147,7 @@ At 16 concurrent clients it sustained about 210 req/s. Lookups only read one pai
 
 ### Tests
 ```bash
-.venv/bin/python -m pytest
+.venv/bin/python -m pytest                  # everything (97 tests)
+.venv/bin/python -m pytest -m integration   # only the checks against the real data/ store
 ```
+Unit and API tests run on a small fixture store built by the real pipeline. Integration tests run against `data/` and are skipped when it hasn't been built. They check, among other things, that every documented example works.

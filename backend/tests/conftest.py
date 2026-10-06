@@ -26,12 +26,14 @@ COUNTY_TRACT = """\
 
 # ZCTA 36003 straddles AL/GA: 400 people in Autauga AL (0.8), 100 in Appling GA (0.2).
 # The blank ZCTA is Geocorr's "[not in a ZCTA]" bucket, here with people in it.
+# ZCTA 01001 (Agawam, MA) has the same code as County 01001 (Autauga, AL), as in the real data.
 ZCTA_COUNTY = """\
 "zcta","county","CountyName","ZIPName","pop20","afact"
 "ZIP","County code","County name","ZIP name","Total population","factor"
 "36067","01001","Autauga AL","Prattville, AL",1100,1 
 "36003","01001","Autauga AL","Autaugaville, AL",400,0.8 
 "36003","13001","Appling GA","Autaugaville, AL",100,0.2 
+"01001","25013","Hampden MA","Agawam, MA",17000,1 
 " ","01003","Baldwin AL","[not in a ZCTA]",20,1 
 """
 

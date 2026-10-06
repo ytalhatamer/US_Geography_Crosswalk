@@ -5,30 +5,54 @@ import os
 import tempfile
 from collections.abc import Iterator
 
+import re
+
 import duckdb
 import pyarrow as pa
 import pyarrow.csv as pa_csv
 
 from backend.database import Store
-from pipeline.registry import GEOGRAPHY_BY_TOKEN
+from backend.errors import ApiError
+from pipeline.registry import GEOGRAPHIES, GEOGRAPHY_BY_TOKEN
 
 EXPORT_BATCH_ROWS = 100_000
-
-
-class PairNotAvailable(LookupError):
-    pass
-
-
-class InvalidRequest(ValueError):
-    pass
+MAX_REPORTED_INVALID_IDS = 20
 
 
 def _pair_path(store: Store, weight: str, source: str, target: str) -> str:
     if source == target:
-        raise InvalidRequest("source and target geographies must differ")
+        raise ApiError("SAME_GEOGRAPHY", f"Source and target are both {source}.")
     if (weight, source, target) not in store.available_pairs:
-        raise PairNotAvailable(f"no {weight} crosswalk for {source} -> {target}")
+        raise ApiError("PAIR_NOT_AVAILABLE", f"No {weight} crosswalk for {source} -> {target}.")
     return store.partition_glob(weight, source, target)
+
+
+def clean_ids(geo_type: str, ids) -> list[str]:
+    """Strip and dedupe IDs; reject any that can't be a GEOID of `geo_type`.
+
+    Only the digit count can be checked: County and ZCTA codes are both 5 digits, so a ZCTA
+    passed as a County is indistinguishable here (see resolve_geoid).
+    """
+    geo = GEOGRAPHY_BY_TOKEN[geo_type]
+    ids = list(dict.fromkeys(i.strip() for i in ids if i and i.strip()))
+    pattern = re.compile(rf"\d{{{geo.geoid_length}}}")
+    bad = [i for i in ids if not pattern.fullmatch(i)]
+    if bad:
+        what = (f"1 ID is not a valid {geo_type} GEOID" if len(bad) == 1
+                else f"{len(bad)} IDs are not valid {geo_type} GEOIDs")
+        raise ApiError("INVALID_GEOID", f"{what} (expected {geo.geoid_length} digits).",
+                       invalid_ids=bad[:MAX_REPORTED_INVALID_IDS])
+    return ids
+
+
+def resolve_geoid(cur: duckdb.DuckDBPyConnection, geoid: str) -> list[dict]:
+    """Every geography type that has this exact GEOID (e.g. 01001 is a County and a ZCTA)."""
+    rows = cur.execute(
+        "SELECT geo_type, geoid, name, state_fips FROM geographies WHERE geoid = $geoid",
+        {"geoid": geoid}).fetchall()
+    order = {g.token: i for i, g in enumerate(GEOGRAPHIES)}
+    return sorted(({"geo_type": t, "geoid": g, "name": n, "state_fips": s} for t, g, n, s in rows),
+                  key=lambda r: order[r["geo_type"]])
 
 
 def _is_state_nested(token: str) -> bool:
@@ -57,13 +81,13 @@ def search_geographies(cur: duckdb.DuckDBPyConnection, geo_type: str, q: str | N
         f"ORDER BY geoid LIMIT $limit OFFSET $offset",
         {**params, "limit": limit, "offset": offset},
     ).fetchall()
-    return total, [{"geoid": g, "name": n, "state_fips": s} for g, n, s in rows]
+    return total, [{"geo_type": geo_type, "geoid": g, "name": n, "state_fips": s} for g, n, s in rows]
 
 
 def lookup(cur: duckdb.DuckDBPyConnection, store: Store, weight: str, source: str, target: str,
            ids: list[str], include_unassigned: bool) -> tuple[list[dict], list[str]]:
     path = _pair_path(store, weight, source, target)
-    ids = list(dict.fromkeys(i.strip() for i in ids if i.strip()))
+    ids = clean_ids(source, ids)
     unassigned = "WHERE c.target_geoid IS NOT NULL" if not include_unassigned else ""
     # An Arrow table joins ~30x faster than binding thousands of ids as a list parameter.
     cur.register("ids", pa.table({"geoid": pa.array(ids, pa.string())}))
@@ -107,7 +131,8 @@ def export_query(store: Store, weight: str, source: str, target: str,
         elif _is_state_nested(target):
             where = "WHERE starts_with(c.target_geoid, $state)"
         else:
-            raise InvalidRequest(f"state filter not supported for {source} -> {target}")
+            raise ApiError("STATE_FILTER_UNSUPPORTED",
+                           f"State filter not supported for {source} -> {target}.")
         params["state"] = state
     sql = f"""
         SELECT c.source_geoid,
@@ -157,6 +182,7 @@ def apportion(cur: duckdb.DuckDBPyConnection, store: Store, weight: str, source:
     mean (rates/medians): target = Σ value_s × w(s∩t) / Σ w(s∩t), w = intersection weight
     """
     path = _pair_path(store, weight, source, target)
+    clean_ids(source, values)
     cur.register("vals", pa.table({
         "geoid": pa.array([k.strip() for k in values], pa.string()),
         "value": pa.array(list(values.values()), pa.float64()),

@@ -20,7 +20,7 @@ def test_geoid_sql_matches_python_builder():
 def test_build_counts_and_nulls(tmp_path):
     write_fixture_csvs(tmp_path / "csv")
     stats = build(tmp_path / "csv", tmp_path / "data", allow_partial=True)
-    assert stats["rows"] == 11 and stats["unassigned_target_rows"] == 1
+    assert stats["rows"] == 12 and stats["unassigned_target_rows"] == 1
     assert stats["unassigned_source_rows"] == 1
     assert stats["max_afact_sum_drift"] < 1e-12
     afacts = duckdb.sql(

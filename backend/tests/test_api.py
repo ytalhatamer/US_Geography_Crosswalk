@@ -17,8 +17,8 @@ def test_catalog(client):
 
 def test_search_geographies(client):
     body = client.get("/api/v1/geographies/ZCTA", params={"q": "Pratt"}).json()
-    assert body["total"] == 1 and body["items"][0] == {"geoid": "36067", "name": "Prattville, AL",
-                                                       "state_fips": None}
+    assert body["total"] == 1 and body["items"][0] == {
+        "geo_type": "ZCTA", "geoid": "36067", "name": "Prattville, AL", "state_fips": None}
     tracts = client.get("/api/v1/geographies/CensusTract", params={"state": "01"}).json()
     assert tracts["total"] == 3
     assert tracts["items"][0]["name"] == "Tract 0201.00, Autauga AL"
@@ -52,11 +52,11 @@ def test_bulk_lookup(client):
 
 def test_apportion_sum(client):
     r = client.post("/api/v1/apportion", json={
-        "source": "CensusTract", "target": "ZCTA", "values": {T1: 100, T2: 50, "bogus": 1}})
+        "source": "CensusTract", "target": "ZCTA", "values": {T1: 100, T2: 50, "01999999999": 1}})
     body = r.json()
     values = {x["target_geoid"]: x["value"] for x in body["results"]}
     assert values == {"36003": pytest.approx(40), "36067": pytest.approx(110)}
-    assert body["not_found"] == ["bogus"] and body["unassigned_value"] == 0
+    assert body["not_found"] == ["01999999999"] and body["unassigned_value"] == 0
 
 
 def test_apportion_reports_zero_weight_sources(client):

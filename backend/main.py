@@ -8,6 +8,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from backend import docs, errors
 from backend.api import endpoints
 from backend.database import Store
 
@@ -23,8 +24,18 @@ async def lifespan(app: FastAPI):
     app.state.store.close()
 
 
-app = FastAPI(title="US Geography Crosswalk API", version="1.0.0",
-              lifespan=lifespan)
+app = FastAPI(
+    title="US Geography Crosswalk API",
+    version="1.0.0",
+    summary="Weighted crosswalks between US census, postal, school, metro and congressional geographies.",
+    description=docs.DESCRIPTION,
+    openapi_tags=docs.TAGS,
+    # Relative: the reference page resolves it against wherever the API is hosted.
+    servers=[{"url": "/", "description": "This server"}],
+    license_info={"name": "MIT", "identifier": "MIT"},
+    lifespan=lifespan,
+)
+errors.install(app)
 
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(
@@ -52,6 +63,23 @@ async def cache_headers(request: Request, call_next):
 
 app.include_router(endpoints.router, prefix="/api/v1")
 app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
+
+
+@app.get("/reference", include_in_schema=False)
+async def reference():
+    """Main API reference (Scalar). Swagger UI is at /docs and ReDoc at /redoc."""
+    return docs.reference_page()
+
+
+@app.get("/favicon.svg", include_in_schema=False)
+async def favicon():
+    return Response(docs.FAVICON_SVG, media_type="image/svg+xml",
+                    headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/errors", include_in_schema=False)
+async def error_codes():
+    return errors.errors_page()
 
 
 @app.get("/", include_in_schema=False)
