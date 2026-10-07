@@ -213,3 +213,7 @@ crosswalks/_manifest.jsonl
 !crosswalks/CensusBlockGroup_CensusTract_Population_EXAMPLE.csv
 data/
 .DS_Store
+
+# Map tiles and their source downloads (rebuild with frontend/tools/build_tiles.py)
+frontend/tiles/
+frontend/tools/.cache/

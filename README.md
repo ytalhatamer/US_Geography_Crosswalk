@@ -145,8 +145,28 @@ curl -X POST localhost:8000/api/v1/apportion -H 'Content-Type: application/json'
 
 At 16 concurrent clients it sustained about 210 req/s. Lookups only read one pair's partition. GETs are cacheable, with an ETag tied to the store build.
 
+### 4. Map app
+An interactive map served by the API at **http://localhost:8000/**. It opens on ZIP codes (ZCTAs), and the **Map layer** menu switches to any other geography.
+- **Click an area** to see every geography it overlaps. Each overlapping area shows its **Population %, Housing %** and **Land %** (afact), or the other area's share via the "Percentages show" toggle.
+- **Show on map** draws a geography's overlapping areas, shaded by the chosen weight.
+- **Search** finds areas by name or GEOID.
+- **The URL** keeps the state, e.g. `/#geo=ZCTA&id=36067&show=County`.
+- **County/ZCTA codes:** when a code is both, e.g. `01001`, the panel says so.
+
+Boundaries are Census cartographic boundary files, built into vector tiles once (about 15 minutes, 588 MB):
+```bash
+brew install tippecanoe
+.venv/bin/pip install -r frontend/tools/requirements.txt
+.venv/bin/python frontend/tools/build_tiles.py      # or a few layers: ... build_tiles.py ZCTA County
+```
+- **Output:** `frontend/tiles/{Geography}.pmtiles` plus a bounding-box index. The build fails if any layer's GEOIDs match the API's less than 99% (all are 99.3–100%).
+- **County, tract and block group use 2022 files**, because Geocorr codes Connecticut by its 2022 planning regions.
+- **CD120 is listed but not drawn:** Census hasn't published 120th Congress boundaries yet.
+- **No build step for the app itself:** it's plain ES modules (MapLibre GL 6, PMTiles), served from `frontend/` as static files.
+
 ### Tests
 ```bash
+node --test "frontend/tests/*.test.mjs"     # map app logic
 .venv/bin/python -m pytest                  # everything (97 tests)
 .venv/bin/python -m pytest -m integration   # only the checks against the real data/ store
 ```

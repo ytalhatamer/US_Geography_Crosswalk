@@ -1,0 +1,5 @@
+# Tile build only (frontend/tools/build_tiles.py); also needs `brew install tippecanoe`.
+geopandas>=1.0
+pyogrio>=0.10
+duckdb>=1.1
+httpx>=0.27

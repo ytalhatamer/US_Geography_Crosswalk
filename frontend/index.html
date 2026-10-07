@@ -1,47 +1,42 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>US Geography Crosswalk</title>
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
-    <link rel="stylesheet" href="/static/style.css">
-    <style>
-        /* Basic reset and layout */
-        body, html { margin: 0; padding: 0; height: 100%; font-family: 'Inter', sans-serif; }
-        #app { display: flex; height: 100vh; }
-        #sidebar { width: 300px; padding: 20px; background: #f8f9fa; border-right: 1px solid #ddd; display: flex; flex-direction: column; gap: 20px; }
-        #map { flex: 1; }
-        select { padding: 10px; border-radius: 5px; border: 1px solid #ccc; width: 100%; }
-        h1 { font-size: 1.5rem; margin-bottom: 10px; color: #333; }
-        .control-group { display: flex; flex-direction: column; gap: 5px; }
-        label { font-weight: 600; font-size: 0.9rem; color: #555; }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crosswalk Map · US Geography Crosswalk</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.12.0/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="/static/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "maplibre-gl": "https://unpkg.com/maplibre-gl@6.12.0/dist/maplibre-gl.mjs",
+        "pmtiles": "https://unpkg.com/pmtiles@4.5.0/dist/esm/index.js",
+        "fflate": "https://unpkg.com/fflate@0.8.3/esm/browser.js"
+      }
+    }
+  </script>
 </head>
 <body>
-    <div id="app">
-        <div id="sidebar">
-            <h1>US Geography Crosswalk</h1>
-            <div class="control-group">
-                <label for="geo-type-select">Geography Type</label>
-                <select id="geo-type-select">
-                    <option value="">Select Type...</option>
-                </select>
-            </div>
-            <div class="control-group">
-                <label for="geo-id-select">Geography ID</label>
-                <select id="geo-id-select" disabled>
-                    <option value="">Select ID...</option>
-                </select>
-            </div>
-            <div id="info-panel">
-                <!-- Details about selected geography will go here -->
-            </div>
-        </div>
-        <div id="map"></div>
+  <header class="topbar">
+    <h1>Crosswalk Map</h1>
+    <label class="layer">Map layer
+      <select id="layer" aria-label="Map layer"></select>
+    </label>
+    <div class="search">
+      <input id="search" type="search" autocomplete="off" aria-label="Search the map layer"
+             aria-controls="search-results">
+      <ul id="search-results" hidden></ul>
     </div>
-
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-    <script src="/static/app.js"></script>
+    <nav><a href="/reference">API docs</a></nav>
+  </header>
+  <main class="app">
+    <div id="map" role="application" aria-label="Map"></div>
+    <div id="zoom-hint" class="zoom-hint" hidden>
+      <span></span> <button type="button">Zoom in</button>
+    </div>
+    <aside id="panel" aria-live="polite"></aside>
+  </main>
+  <script type="module" src="/static/js/main.js"></script>
 </body>
 </html>
