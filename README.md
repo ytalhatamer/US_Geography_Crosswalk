@@ -43,6 +43,10 @@ Next steps:
 
 ## Implementation
 
+**Docs:**
+- [ARCHITECTURE.md](ARCHITECTURE.md): system diagrams, data flow, schema, and the planned local chatbot.
+- [docs/MCP_EXAMPLES.md](docs/MCP_EXAMPLES.md): using the MCP server from Claude Code, Claude Desktop or Python.
+
 ### Setup
 ```bash
 python3 -m venv .venv
@@ -189,6 +193,8 @@ Also available:
 - **Errors:** they reach the agent with the API's error codes (e.g. `INVALID_GEOID: … invalid_ids=['1001']`), so it can correct itself.
 
 **File access:** the file tools only touch files under `CROSSWALK_FILES_DIR` (default: the folder the server starts in), and they are **disabled in HTTP mode**. HTTP mode has no authentication yet, so don't expose it publicly.
+
+Examples for Claude Code, Claude Desktop, the MCP Inspector and Python (`examples/mcp_demo.py`) are in [docs/MCP_EXAMPLES.md](docs/MCP_EXAMPLES.md).
 
 **Example result:** rolling 1,185 Massachusetts and Alabama ZIPs (536 with dropped leading zeros) up to counties gives 82 counties and conserves the 12,028,070 total population exactly.
 
