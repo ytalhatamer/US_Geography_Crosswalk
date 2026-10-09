@@ -1,0 +1,5 @@
+# MCP server / agent toolkit (mcp_server/). Install on top of backend/requirements.txt.
+mcp==2.3.0
+httpx>=0.27
+pydantic>=2.7
+anyio>=4

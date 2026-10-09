@@ -164,10 +164,38 @@ brew install tippecanoe
 - **CD120 is listed but not drawn:** Census hasn't published 120th Congress boundaries yet.
 - **No build step for the app itself:** it's plain ES modules (MapLibre GL 6, PMTiles), served from `frontend/` as static files.
 
+### 5. MCP server (for AI agents)
+`mcp_server/` makes the API usable by AI agents such as Claude Code, Claude Desktop or any other MCP client. It's a separate process that calls the REST API, so the backend is unchanged.
+```bash
+.venv/bin/pip install -r requirements-agents.txt
+.venv/bin/uvicorn backend.main:app                 # the API must be running
+.venv/bin/python -m mcp_server.server              # stdio (what Claude Code / Desktop launch)
+.venv/bin/python -m mcp_server.server --http       # Streamable HTTP at http://127.0.0.1:8765/mcp
+```
+- **Claude Code** picks the server up automatically from the project's `.mcp.json`.
+- **Claude Desktop:** add the same command under `mcpServers` in `claude_desktop_config.json`, using absolute paths for `command` and `cwd`.
+
+| Tool | Use it to |
+|---|---|
+| `find_geography` | Turn a name or code into an area. Codes that exist in several geographies (e.g. `01001`, County *and* ZCTA) come back marked `ambiguous`; a missing leading zero is restored |
+| `get_overlaps` | "What does ZIP 60614 overlap?": every other geography with population, housing and land shares |
+| `crosswalk` / `apportion` | Raw rows for many IDs / move values (sum for counts, mean for rates and medians) |
+| `inspect_csv` | Before a rollup: find the ID column and its geography (match rate, dropped zeros, ambiguity), and suggest sum/mean per column with a reason |
+| `apportion_csv` | Roll a CSV to another geography and write a new CSV. Reports totals and a conservation check, plus unmatched and zero-weight IDs |
+
+Also available:
+- **Resources:** `crosswalk://guide` and `crosswalk://errors`.
+- **Prompts:** `rollup_csv` (walks the agent through inspect → confirm with you → apportion) and `explain_area`.
+- **Errors:** they reach the agent with the API's error codes (e.g. `INVALID_GEOID: … invalid_ids=['1001']`), so it can correct itself.
+
+**File access:** the file tools only touch files under `CROSSWALK_FILES_DIR` (default: the folder the server starts in), and they are **disabled in HTTP mode**. HTTP mode has no authentication yet, so don't expose it publicly.
+
+**Example result:** rolling 1,185 Massachusetts and Alabama ZIPs (536 with dropped leading zeros) up to counties gives 82 counties and conserves the 12,028,070 total population exactly.
+
 ### Tests
 ```bash
 node --test "frontend/tests/*.test.mjs"     # map app logic
-.venv/bin/python -m pytest                  # everything (97 tests)
+.venv/bin/python -m pytest                  # API, pipeline and MCP server (120 tests)
 .venv/bin/python -m pytest -m integration   # only the checks against the real data/ store
 ```
 Unit and API tests run on a small fixture store built by the real pipeline. Integration tests run against `data/` and are skipped when it hasn't been built. They check, among other things, that every documented example works.
