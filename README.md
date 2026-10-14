@@ -45,7 +45,8 @@ Next steps:
 
 **Docs:**
 - [ARCHITECTURE.md](ARCHITECTURE.md): system diagrams, data flow, schema, and the planned local chatbot.
-- [docs/MCP_EXAMPLES.md](docs/MCP_EXAMPLES.md): using the MCP server from Claude Code, Claude Desktop or Python.
+- [docs/REST_EXAMPLES.md](docs/REST_EXAMPLES.md): every REST endpoint with curl, Python, pandas and JavaScript examples, caching and error codes.
+- [docs/MCP_EXAMPLES.md](docs/MCP_EXAMPLES.md): using the MCP server from Claude Code, Claude Desktop, Python, or the local Qwen model.
 
 ### Setup
 ```bash

@@ -5,7 +5,7 @@ US Geography Crosswalk turns Geocorr 2022's per-pair downloads into a single fas
 - an interactive map;
 - an MCP server for AI agents.
 
-A local LLM chatbot is **planned** (dashed in the diagrams).
+A local LLM chatbot that can also drive the map is **planned** (dashed in the diagrams). Its model and runtime are already installed and tested.
 
 | Part | Where | Status |
 |---|---|---|
@@ -13,7 +13,7 @@ A local LLM chatbot is **planned** (dashed in the diagrams).
 | REST API + docs pages | `backend/` | Built, **frozen** |
 | Map app + tile builder | `frontend/` | Built |
 | MCP server + agent toolkit | `mcp_server/` | Built |
-| Local Qwen RAG chatbot | `agent_service/`, `rag/`, `frontend/js/chat.js` | Planned |
+| Local Qwen RAG chatbot | `agent_service/`, `rag/`, `frontend/js/chat.js` | Planned; model + runtime installed and tested |
 
 ## 1. System overview
 
@@ -82,8 +82,8 @@ flowchart TB
   frontend --> ftools["tools/build_tiles.py"]
   frontend --> ftests["tests/crosswalk.test.mjs"]
   root --> mcpdir["mcp_server/<br/>toolkit.py · detect.py · server.py · tests/"]
-  root --> docsdir["docs/MCP_EXAMPLES.md · examples/mcp_demo.py"]
-  root --> gen["Generated, gitignored:<br/>crosswalks/*.csv · data/ · frontend/tiles/ · frontend/tools/.cache/"]
+  root --> docsdir["docs/REST_EXAMPLES.md · docs/MCP_EXAMPLES.md · examples/mcp_demo.py"]
+  root --> gen["Generated, gitignored:<br/>crosswalks/*.csv · data/ · frontend/tiles/ · frontend/tools/.cache/ · .venv-llm/"]
   root --> cfg[".mcp.json · pytest.ini · requirements-agents.txt"]
 
   classDef generated fill:#fff8c5,stroke:#b8a000
@@ -246,67 +246,210 @@ sequenceDiagram
 
 ## 9. Planned: local Qwen RAG chatbot
 
-**Principle: retrieval for knowledge, tools for numbers.**
-- **Documents:** RAG retrieves documentation, such as what afact means, GEOID formats, county vs ZCTA, CD120, methodology and error codes.
-- **Numbers:** every figure comes from the MCP tools, which return exact API results. Vector search over 29.5M crosswalk rows would only give approximate figures.
+**Status (2026-10-14):** the model and runtime are installed and tested (setup steps 1–6 below). The chat service, document index and "Ask" tab are **not built yet**. Everything in this section is the design those tests produced.
+
+### 9.1 Principle: retrieval for knowledge, tools for numbers
+- **Every number comes from the MCP tools,** which return exact API results. Vector search over 29.5M crosswalk rows would give approximate figures, so it's not used for data.
+- **Documentation is looked up through a tool,** `search_docs`. The model calls it only for concept questions ("what is afact?", "why isn't CD120 drawn?"). Data questions skip it, so their prompts stay short and fast.
+- **Without docs the model guesses.** In testing, asked "what does afact mean?" with no documentation, it answered "area factor", which is wrong. Given the docs, it answered correctly ("allocation factor", and why the project recomputes it).
+
+### 9.2 Components
 
 ```mermaid
-flowchart LR
-  ui["Map app<br/>Ask tab (chat.js)"] -.->|"SSE /chat<br/>+ map context"| svc["agent_service :8001"]
-  svc -.->|"OpenAI-compatible<br/>/v1/chat/completions"| llm["mlx_lm.server :8080<br/>Qwen3.6-27B 4-bit"]
-  svc -.->|"top-4 chunks"| idx[("data/rag/index.duckdb<br/>chunks + vectors")]
-  emb["Qwen3-Embedding-0.6B<br/>(MLX)"] -.-> idx
-  corpus[("README, ARCHITECTURE,<br/>API guide, error codes,<br/>MCP examples, Geocorr help")] -.->|"rag/build_index.py"| idx
-  svc -.->|"MCP client: data tools"| mcp["mcp_server"]
-  mcp --> api["REST /api/v1"]
-  svc -.->|"UI actions: select_area,<br/>show_overlaps, highlight"| ui
+flowchart TB
+  subgraph browser["Browser: map app"]
+    ask["Ask tab<br/>chat.js"]
+    mapui["Map + overlap list<br/>main.js · map.js · panel.js"]
+  end
+  subgraph chat["agent_service :8001"]
+    svc["Agent loop<br/>cache warm-up · typed tool-call parser"]
+  end
+  subgraph models["Local models (MLX, .venv-llm)"]
+    llm["mlx_lm.server :8080<br/>Qwen3.6-27B 4-bit"]
+    emb["Qwen3-Embedding-0.6B<br/>8-bit"]
+  end
+  subgraph data["Knowledge and data"]
+    idx[("data/rag/index.duckdb<br/>~400-token passages")]
+    corpus[("Project docs:<br/>README, ARCHITECTURE, API guide,<br/>error codes, REST + MCP examples")]
+    mcp["mcp_server"]
+    api["REST /api/v1"]
+  end
+
+  ask <-.->|"POST /chat · SSE events"| svc
+  ask -.->|"UI actions"| mapui
+  mapui -.->|"map context"| ask
+  svc -.->|"chat completions"| llm
+  svc -.->|"search_docs"| idx
+  corpus -.->|"build_index.py"| idx
+  emb -.->|"vectors"| idx
+  svc -.->|"data tools"| mcp
+  mcp --> api
+  mapui --> api
 
   classDef plannedNode stroke-dasharray: 5 5,fill:#f6f6f6,color:#555
-  class ui,svc,llm,idx,emb,corpus plannedNode
+  class ask,svc,idx,corpus plannedNode
 ```
+
+The map and overlap list (`main.js`, `map.js`, `panel.js`) already exist. The chat only adds an "Ask" tab and an action dispatcher that calls their existing functions.
+
+### 9.3 Chat ↔ map and overlap list
+The assistant can **read** what you're looking at and **drive** the map and the overlap list. Both directions are explicit and limited.
+
+**What the map tells the chat**, sent with every message:
+
+| Context field | Example | Source in the app |
+|---|---|---|
+| `layer` | `ZCTA` | active map layer |
+| `selected` | `{geo_type: "ZCTA", geoid: "36067", name: "Prattville, AL"}` | current selection |
+| `overlay` | `CensusTract` | geography drawn with "Show on map" |
+| `weight`, `mode` | `Population`, `afact` | the panel's shading and "percentages show" controls |
+| `overlap_counts` | `{County: 1, CensusTract: 14, …}` | the loaded overlap list |
+| `view` | `{zoom: 10.4, bounds: [...]}` | map viewport |
+
+**Ways into the chat from the map:**
+- an **Ask** button in the selection header, which pre-fills "Tell me about Prattville, AL (ZCTA 36067)";
+- an **Ask** button on each overlap-list section, which pre-fills "Why is this ZIP split across 14 tracts?".
+
+**What the chat can do to the map and list: UI tools.** These run in the browser, not on the server, and each one calls a function the app already has:
+
+| UI tool | Arguments | Effect | Reuses |
+|---|---|---|---|
+| `select_area` | `geo_type, geoid` | Highlight the area on the map and load its overlap list | `select()` in `main.js` |
+| `set_layer` | `geo_type` | Switch the active map layer | `setActive()` |
+| `show_overlaps` | `target, weight?` | Draw the overlapping areas of one geography, shaded by share, and mark that list section | `drawOverlay()` |
+| `focus_list` | `target, expand?` | Scroll the panel to a geography's section and optionally show all rows | `renderTarget()` with `expanded` |
+| `set_view` | `weight?, mode?` | Change shading (Pop / Housing / Land) and "share of this / other area" | the panel's change handler |
+| `highlight` | `geo_type, geoids, label?` | Temporarily outline any set of areas, e.g. an apportion result | `CrosswalkMap.showOverlay()` |
+| `fit_map` | `geo_type, geoids` | Zoom to these areas | `CrosswalkMap.fitTo()` |
+| `clear_selection` | — | Back to the empty map | `clearSelection()` |
+
+**Safety rules for UI tools:**
+- **Validated in the browser** before anything runs: the geography must be one of the 12 tokens, and each GEOID must have that type's digit count. Anything else is ignored and reported back.
+- **At most 5 actions per turn.**
+- **A toggle, "Let the assistant control the map", on by default.** Turned off, actions are shown as suggestions you click.
+- **The model gets `{"status": "sent"}` back.** It doesn't wait for the browser, which keeps the agent loop simple.
 
 ```mermaid
 sequenceDiagram
   autonumber
   actor U as User
-  participant UI as Ask tab
+  participant UI as Ask tab + map
   participant S as agent_service
-  participant R as RAG index
   participant L as Qwen3.6-27B (MLX)
   participant M as MCP tools
 
-  U->>UI: How much of ZIP 36067 is in each school district?
+  U->>UI: Which school districts does this ZIP overlap? (36067 selected)
   UI->>S: message + context {layer: ZCTA, selected: 36067}
-  S->>R: embed question, cosine top-4
-  R-->>S: doc chunks (afact meaning, school district types)
-  S->>L: system + context + chunks + tool schemas
-  L-->>S: tool call get_overlaps(ZCTA, 36067, school districts)
+  S->>L: cached opening + history + context + question
+  L-->>S: get_overlaps(ZCTA, 36067, school districts)
   S->>M: call_tool
   M-->>S: exact shares
+  S-->>UI: event tool (shown collapsed)
   S->>L: tool result
-  L-->>S: answer with citations + show_overlaps(UnifiedSchoolDistrict)
-  S-->>UI: streamed text + map action
-  UI-->>U: answer, and the map draws the districts
+  L-->>S: show_overlaps(UnifiedSchoolDistrict) + focus_list(UnifiedSchoolDistrict)
+  S-->>UI: events action x2
+  UI->>UI: validate, then drawOverlay() and scroll the list
+  S->>L: {"status": "sent"}
+  L-->>S: answer text (shares quoted from the tool result)
+  S-->>UI: text stream, done
 ```
+
+### 9.4 Event stream (`POST /chat`, Server-Sent Events)
+
+| Event | Payload | The Ask tab… |
+|---|---|---|
+| `text` | `{"delta": "…"}` | appends streamed answer text |
+| `tool` | `{"name": "get_overlaps", "args": {…}, "status": "start" or "done", "ms": 312}` | shows a collapsed "looked up …" line |
+| `action` | `{"tool": "show_overlaps", "args": {"target": "CensusTract"}}` | validates, then applies it to the map/list |
+| `citation` | `{"source": "ARCHITECTURE.md > 4. Map tile pipeline"}` | lists sources under the answer |
+| `error` | `{"code": "LLM_UNAVAILABLE", "detail": "…"}` | shows the problem, keeps the history |
+| `done` | `{"usage": {"prompt_tokens": …, "cached": …}}` | re-enables input |
+
+### 9.5 Prompt layout and caching
+Measured: the model reads new prompt text at **~70–100 tokens/s**, but **reuses text it has already read**. Repeating a 3,400-token opening took 47.3 s the first time and **0.3–0.6 s** afterwards. The design is built around that:
+
+| Order | Part | Size | Changes |
+|---|---|---|---|
+| 1 | System rules + all tool definitions (data, `search_docs`, UI tools) | ~3,400 tokens | never, so it's cached |
+| 2 | Conversation so far | grows | cached up to the previous turn |
+| 3 | Map context + the new question | ~100–200 tokens | every turn |
+| 4 | Tool results / doc passages (only if requested) | ~300–2,000 tokens | when tools are called |
+
+- **Warm-up:** at startup the service sends part 1 once, so no user waits ~47 s.
+- **Single user:** the server keeps a few recent prompts in its cache. That's right for one person running it locally; serving many users would need a different setup.
+
+### 9.6 Tool calling with Qwen on `mlx_lm.server`
+Tested with the real MCP tool definitions:
+- **The model's choices were right every time** (6/6 first calls had the right tool and arguments).
+- **The server didn't always convert them into structured `tool_calls`.** On a first reply it left them as text in Qwen's format 5 times out of 5, e.g. `<function=find_geography><parameter=query>60614</parameter>…`. Later replies came back structured.
+
+So the chat service:
+1. **Uses `tool_calls` when present,** and otherwise **parses Qwen's text format** with a small fallback parser.
+2. **Types every argument from the tool's definition.** A field defined as text stays text, never becoming a number. Without this rule, ZIP `60614` became the number 60614 and the tool rejected it; `02139` would lose its zero entirely.
+3. **Tidies every call before running it,** e.g. turning `'["County"]'` (text) into `["County"]` (a list).
+4. **Sends tool errors back to the model,** which corrects itself. Verified: after a rejected call it retried with the right type. The loop is capped at 6 tool steps per turn.
+
+A full verified round trip, "Which counties does ZIP 60614 overlap?":
+
+| Step | Call | Result |
+|---|---|---|
+| 1 | `find_geography(query="60614")` | ZCTA 60614, Chicago, IL |
+| 2 | `get_overlaps(ZCTA, 60614, targets=[County])` | Cook County |
+| 3 | Answer | *"…overlaps entirely with Cook County, IL. 100% of the population, housing units, and land area… about 1.39% of Cook County's total population."* |
+
+The run took about 12–16 s, with every number taken from the tools.
+
+### 9.7 Document index
+- **Corpus:**
+  - README, ARCHITECTURE;
+  - the API guide (`backend/docs.py` DESCRIPTION, which holds the definitions such as afact);
+  - error codes (`backend/errors.py`);
+  - `docs/REST_EXAMPLES.md`, `docs/MCP_EXAMPLES.md`.
+- **Passages:** about 400 tokens each, split at headings and blank lines, and each keeps its heading. Whole sections were too coarse: large diagram-heavy sections matched every question a little.
+- **Embedding:** `mlx-community/Qwen3-Embedding-0.6B-8bit`, run through the same `mlx-lm`, so no extra package. The vector is read at the final `<|endoftext|>` token, which **the tokenizer appends itself**. Appending another end marker by hand was a real bug found in testing. Questions get Qwen's prefix `Instruct: … \nQuery:`; documents get none.
+- **Storage and search:** DuckDB table + `array_cosine_similarity`, top 3 passages, with each passage's heading returned as a citation.
+- **Tested:** the right passage ranked first for 5 of 6 test questions, and in the top 3 for all 6. The one miss was a question whose definition lived only in the API guide, which wasn't in the test set and will be in the real index. Embedding 25 passages takes 0.9 s at a 1.6 GB peak.
+
+### 9.8 Measured on this machine (Mac Studio, M2 Max, 32 GB)
+
+| Measure | Result |
+|---|---|
+| Chat model memory | 15.5 GB peak (4-bit) |
+| Writing speed | 18–21 tokens/s (a 150-word answer ≈ 10 s) |
+| Reading new prompt text | ~70–100 tokens/s |
+| First token: opening cached / not cached | 0.3–0.6 s / 47 s for 3,400 tokens |
+| Embedding model | 1.6 GB peak; 25 passages in 0.9 s |
+| Total while chatting | ~17 GB of 32 GB |
+
+### 9.9 Decisions
 
 | Decision | Choice | Why |
 |---|---|---|
-| Model | Qwen3.6-27B, 4-bit MLX (`mlx-community/Qwen3.6-27B-4bit`, ~16 GB) | Fits a 32 GB M2 Max with room for the KV cache; supports tool calling; Apache-2.0 |
-| Serving | `mlx_lm.server` (OpenAI-compatible) | Fastest on Apple Silicon; the chat service stays model-agnostic |
-| Settings | Thinking off, temperature 0.2, ≤ 6 tool steps, ~16K context | Quick first tokens and predictable tool use |
-| Embeddings | Qwen3-Embedding-0.6B (MLX) | Small and local, same model family |
-| Vector store | DuckDB table + `array_cosine_similarity` | The corpus is small, and DuckDB is already in the stack |
-| Tools | The existing MCP server, through an MCP client | The same tools serve Claude and Qwen; numbers stay exact |
-| Evals | ~30 cases with ground truth from the API | Measures accuracy, ambiguity handling, citations and latency |
+| Model | Qwen3.6-27B, 4-bit MLX (`mlx-community/Qwen3.6-27B-4bit`, 15 GB on disk) | Fits a 32 GB M2 Max with room to spare; correct tool choices in tests; Apache-2.0 |
+| Serving | `mlx_lm.server`, local only (127.0.0.1:8080), OpenAI-compatible | The chat service stays model-agnostic |
+| Settings | Thinking off, temperature 0.2, ≤ 1,024 tokens per reply, ≤ 6 tool steps | Fast first tokens, predictable tool use |
+| Docs | A `search_docs` tool, not pasted into every prompt | Data questions stay short; concept questions add ~750 tokens |
+| Tool calls | Structured when available, otherwise a typed fallback parser | The server misses first-reply calls; GEOIDs must stay text |
+| Map control | Browser-side UI tools, validated, with an on/off toggle | The assistant can show what it means, safely |
+| Embeddings | Qwen3-Embedding-0.6B 8-bit via mlx-lm | No extra package; passes the retrieval test |
+| Vector store | DuckDB + cosine similarity | Small corpus; DuckDB is already in the stack |
+| Evals | ~30 cases: numbers vs API ground truth, ambiguity (01001), dropped zeros, sum vs mean, doc questions with citations, and UI actions (right `select_area` / `show_overlaps`) | Measure before trusting it |
 
-**Before the build:**
+### 9.10 Running the installed pieces
 
 ```bash
-pip install mlx-lm
-mlx_lm.server --model mlx-community/Qwen3.6-27B-4bit
+# Chat model server (keep running while chatting; ~15.5 GB memory)
+.venv-llm/bin/mlx_lm.server --model mlx-community/Qwen3.6-27B-4bit \
+  --host 127.0.0.1 --port 8080 --temp 0.2 --max-tokens 1024 \
+  --chat-template-args '{"enable_thinking": false}'
+
+# Stop it
+pkill -f mlx_lm.server
 ```
 
-The first run downloads about 16 GB. If Metal runs out of memory, run `sudo sysctl iogpu.wired_limit_mb=26000`.
+- **Software:** `.venv-llm/` holds mlx-lm 0.32.0, kept separate from the API's `.venv`.
+- **Models:** they live in the Hugging Face cache (`~/.cache/huggingface/hub`). `.venv-llm/bin/hf cache delete` removes them.
+- **Calling it from code:** see "Using the tools from a local model" in `docs/MCP_EXAMPLES.md`.
 
 ## 10. Key decisions
 
@@ -321,3 +464,6 @@ The first run downloads about 16 GB. If Metal runs out of memory, run `sudo sysc
 | School districts 2020 vintage | Geocorr's 2025 school district requests fail server-side |
 | Backend frozen; new work in separate processes | A stable API for the frontend and agents to build on |
 | MCP as a layer over REST | Agents get task-shaped tools; REST stays the interface for programs |
+| Document lookup as a tool (`search_docs`) | Data questions don't pay to read docs they don't need |
+| Typed fallback parser for Qwen tool calls | The local server leaves first-reply calls as text; GEOIDs must never become numbers |
+| Browser-side UI tools for the chat | The assistant can drive the map and list, validated, with an off switch |

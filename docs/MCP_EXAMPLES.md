@@ -6,7 +6,7 @@ The MCP server (`mcp_server/`) lets AI agents use the crosswalk API. Agents incl
 .venv/bin/uvicorn backend.main:app          # http://localhost:8000
 ```
 
-All results below are real outputs from the full store.
+All results below are real outputs from the full store. For plain HTTP use without an agent, see [REST_EXAMPLES.md](REST_EXAMPLES.md).
 
 ## Connect
 
@@ -119,6 +119,35 @@ async with Client(server) as client:                    # or Client("http://127.
     for row in result.structured_content["targets"][0]["rows"]:
         print(row["name"], row["population_share"])     # IL-05 0.961, IL-07 0.039, ...
 ```
+
+## Using the tools from a local model (Qwen via MLX)
+The same tools work with the local Qwen3.6-27B model. `examples/local_llm_tools.py` is the minimal agent loop the planned map chatbot builds on (ARCHITECTURE.md §9.6). It:
+1. converts the MCP tool definitions to the OpenAI `tools` format;
+2. asks the local `mlx_lm.server`;
+3. runs the tool calls through MCP and returns the results;
+4. repeats until the model answers.
+
+```bash
+.venv-llm/bin/mlx_lm.server --model mlx-community/Qwen3.6-27B-4bit --port 8080 \
+    --chat-template-args '{"enable_thinking": false}'          # ~15.5 GB memory while running
+.venv/bin/python examples/local_llm_tools.py "Which unified school districts overlap ZIP 02139, and with what population shares?"
+```
+```
+  -> find_geography({"query": "02139", "geo_type": "ZCTA"})
+  -> get_overlaps({"geo_type": "ZCTA", "geoid": "02139", "targets": ["UnifiedSchoolDistrict"], "top": 20})
+ZIP code 02139 (Cambridge, MA) overlaps with one unified school district:
+* Cambridge School District (GEOID: 2503270)
+  * 100% of the population in ZIP 02139 is within this district.
+  * This district contains 33.2% of its total population within ZIP 02139.
+```
+
+Two things the loop handles that a local model needs:
+- **Tool calls left as text.** On a first reply, `mlx_lm.server` often returns Qwen's call as text (`<function=find_geography><parameter=query>02139</parameter>…`) instead of structured `tool_calls`. The example parses that format too.
+- **Argument types.** Every argument is typed from the tool's own schema, so text fields stay text. Without that, ZIP `60614` becomes the number 60614 and the tool rejects it, and `02139` would lose its zero. `'["County"]'` written as text is turned back into a list.
+
+**Speed:** about 15 s for the question above, including two tool calls. The first question after starting the server takes about a minute, because the model reads the ~3,400-token tool definitions once and then reuses them; the planned chat service does that warm-up at startup. All numbers in the answer come from the tools; the model only words them.
+
+**Coming next:** in the map chatbot, the model will also get UI tools (`select_area`, `show_overlaps`, `focus_list`, …) that run in the browser. The assistant will then be able to point at what it's describing on the map and in the overlap list. See ARCHITECTURE.md §9.3.
 
 ## Reference
 
