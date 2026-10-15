@@ -1,0 +1,392 @@
+{
+  "_about": "tool_schemas: snapshot of the real MCP tool input schemas (mcp_server, HTTP mode, generated 2026-10-15). replies: assistant messages from mlx_lm.server + Qwen3.6-27B-4bit; 'real' ones are copied from setup Steps 5/5b (tool-call ids were not captured there, so ids are placeholders); 'synthetic' ones cover edge cases the real runs did not produce.",
+  "tool_schemas": {
+    "list_geographies": {
+      "type": "object",
+      "properties": {},
+      "title": "list_geographiesArguments"
+    },
+    "find_geography": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "description": "A name (e.g. 'Prattville') or a GEOID (e.g. '01001')",
+          "title": "Query",
+          "type": "string"
+        },
+        "geo_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "CensusBlockGroup",
+                "CensusTract",
+                "ZCTA",
+                "County",
+                "Place",
+                "UnifiedSchoolDistrict",
+                "ElementarySchoolDistrict",
+                "SecondarySchoolDistrict",
+                "PUMA",
+                "CBSA",
+                "CD119",
+                "CD120"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Limit to one geography type",
+          "title": "Geo Type"
+        },
+        "limit": {
+          "default": 5,
+          "description": "Max name matches per type",
+          "maximum": 25,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "title": "find_geographyArguments"
+    },
+    "get_overlaps": {
+      "type": "object",
+      "properties": {
+        "geo_type": {
+          "description": "Geography of the area",
+          "enum": [
+            "CensusBlockGroup",
+            "CensusTract",
+            "ZCTA",
+            "County",
+            "Place",
+            "UnifiedSchoolDistrict",
+            "ElementarySchoolDistrict",
+            "SecondarySchoolDistrict",
+            "PUMA",
+            "CBSA",
+            "CD119",
+            "CD120"
+          ],
+          "title": "Geo Type",
+          "type": "string"
+        },
+        "geoid": {
+          "description": "Its GEOID, e.g. '36067'",
+          "title": "Geoid",
+          "type": "string"
+        },
+        "targets": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "CensusBlockGroup",
+                  "CensusTract",
+                  "ZCTA",
+                  "County",
+                  "Place",
+                  "UnifiedSchoolDistrict",
+                  "ElementarySchoolDistrict",
+                  "SecondarySchoolDistrict",
+                  "PUMA",
+                  "CBSA",
+                  "CD119",
+                  "CD120"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only these geographies (default: all others)",
+          "title": "Targets"
+        },
+        "top": {
+          "default": 10,
+          "description": "Rows per geography",
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Top",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "geo_type",
+        "geoid"
+      ],
+      "title": "get_overlapsArguments"
+    },
+    "crosswalk": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "Geography of the IDs",
+          "enum": [
+            "CensusBlockGroup",
+            "CensusTract",
+            "ZCTA",
+            "County",
+            "Place",
+            "UnifiedSchoolDistrict",
+            "ElementarySchoolDistrict",
+            "SecondarySchoolDistrict",
+            "PUMA",
+            "CBSA",
+            "CD119",
+            "CD120"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "target": {
+          "enum": [
+            "CensusBlockGroup",
+            "CensusTract",
+            "ZCTA",
+            "County",
+            "Place",
+            "UnifiedSchoolDistrict",
+            "ElementarySchoolDistrict",
+            "SecondarySchoolDistrict",
+            "PUMA",
+            "CBSA",
+            "CD119",
+            "CD120"
+          ],
+          "title": "Target",
+          "type": "string"
+        },
+        "ids": {
+          "description": "Source GEOIDs",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Ids",
+          "type": "array"
+        },
+        "weight": {
+          "default": "Population",
+          "enum": [
+            "Population",
+            "LandArea",
+            "HousingUnits"
+          ],
+          "title": "Weight",
+          "type": "string"
+        },
+        "limit": {
+          "default": 200,
+          "maximum": 5000,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "source",
+        "target",
+        "ids"
+      ],
+      "title": "crosswalkArguments"
+    },
+    "apportion": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "enum": [
+            "CensusBlockGroup",
+            "CensusTract",
+            "ZCTA",
+            "County",
+            "Place",
+            "UnifiedSchoolDistrict",
+            "ElementarySchoolDistrict",
+            "SecondarySchoolDistrict",
+            "PUMA",
+            "CBSA",
+            "CD119",
+            "CD120"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "target": {
+          "enum": [
+            "CensusBlockGroup",
+            "CensusTract",
+            "ZCTA",
+            "County",
+            "Place",
+            "UnifiedSchoolDistrict",
+            "ElementarySchoolDistrict",
+            "SecondarySchoolDistrict",
+            "PUMA",
+            "CBSA",
+            "CD119",
+            "CD120"
+          ],
+          "title": "Target",
+          "type": "string"
+        },
+        "values": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "description": "Source GEOID -> value",
+          "title": "Values",
+          "type": "object"
+        },
+        "method": {
+          "default": "sum",
+          "description": "'sum' for counts, 'mean' for rates/medians/averages",
+          "enum": [
+            "sum",
+            "mean"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "weight": {
+          "default": "Population",
+          "enum": [
+            "Population",
+            "LandArea",
+            "HousingUnits"
+          ],
+          "title": "Weight",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "target",
+        "values"
+      ],
+      "title": "apportionArguments"
+    }
+  },
+  "replies": {
+    "real_text_call_first_reply": {
+      "source": "Step 5 test 1 / Step 5b part 1: first reply, server left the call as text",
+      "message": {
+        "role": "assistant",
+        "content": "<function=find_geography>\n<parameter=query>\n60614\n</parameter>\n<parameter=geo_type>\nZCTA\n</parameter>\n</function>\n</tool_call>"
+      }
+    },
+    "real_text_call_leading_zero": {
+      "source": "Step 5b part 1: ZIP 02139, text format",
+      "message": {
+        "role": "assistant",
+        "content": "<function=find_geography>\n<parameter=query>\n02139\n</parameter>\n<parameter=geo_type>\nZCTA\n</parameter>\n</function>\n</tool_call>"
+      }
+    },
+    "real_structured_ambiguous": {
+      "source": "Step 5 test 2: structured tool_calls",
+      "message": {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call-placeholder-1",
+            "type": "function",
+            "function": {
+              "name": "find_geography",
+              "arguments": "{\"query\": \"01001\"}"
+            }
+          }
+        ]
+      }
+    },
+    "real_structured_targets_as_text": {
+      "source": "Step 5b part 2 turn 3: server sent the list argument as text",
+      "message": {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call-placeholder-2",
+            "type": "function",
+            "function": {
+              "name": "get_overlaps",
+              "arguments": "{\"geo_type\": \"ZCTA\", \"geoid\": \"60614\", \"targets\": \"[\\\"County\\\"]\"}"
+            }
+          }
+        ]
+      }
+    },
+    "real_plain_text": {
+      "source": "Step 5 test 4: no tool needed",
+      "message": {
+        "role": "assistant",
+        "content": "Hello! How can I help you with US geography crosswalks today?"
+      }
+    },
+    "synthetic_opening_tag_and_preamble": {
+      "source": "synthetic: text before the call and an opening <tool_call> tag",
+      "message": {
+        "role": "assistant",
+        "content": "Let me look that up.\n<tool_call>\n<function=get_overlaps>\n<parameter=geo_type>\nZCTA\n</parameter>\n<parameter=geoid>\n36067\n</parameter>\n<parameter=targets>\n[\"County\", \"CD119\"]\n</parameter>\n<parameter=top>\n5\n</parameter>\n</function>\n</tool_call>"
+      }
+    },
+    "synthetic_two_text_calls": {
+      "source": "synthetic: two calls in one reply",
+      "message": {
+        "role": "assistant",
+        "content": "<tool_call>\n<function=find_geography>\n<parameter=query>\nPrattville\n</parameter>\n</function>\n</tool_call>\n<tool_call>\n<function=find_geography>\n<parameter=query>\n01001\n</parameter>\n</function>\n</tool_call>"
+      }
+    },
+    "synthetic_unknown_tool": {
+      "source": "synthetic: a tool that does not exist",
+      "message": {
+        "role": "assistant",
+        "content": "<function=get_weather>\n<parameter=city>\nChicago\n</parameter>\n</function>\n</tool_call>"
+      }
+    },
+    "synthetic_broken_json_arguments": {
+      "source": "synthetic: structured call with invalid JSON arguments",
+      "message": {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call-placeholder-3",
+            "type": "function",
+            "function": {
+              "name": "find_geography",
+              "arguments": "{\"query\": \"60614\""
+            }
+          }
+        ]
+      }
+    },
+    "synthetic_number_for_text_field": {
+      "source": "synthetic: structured call where the model wrote a ZIP as a JSON number",
+      "message": {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call-placeholder-4",
+            "type": "function",
+            "function": {
+              "name": "find_geography",
+              "arguments": "{\"query\": 60614}"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

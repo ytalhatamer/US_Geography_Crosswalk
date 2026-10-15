@@ -1,0 +1,11 @@
+# Chat service, document index and evals (agent_service/, rag/, evals/).
+# Install into .venv-llm, alongside mlx-lm 0.32.0:
+#     .venv-llm/bin/pip install -r requirements-chat.txt
+# Versions match the API's .venv so both environments behave the same.
+fastapi==0.142.2
+uvicorn==0.54.0
+pydantic==2.13.5
+mcp==2.3.0
+httpx==0.28.1
+duckdb==1.5.6
+pytest==9.1.1

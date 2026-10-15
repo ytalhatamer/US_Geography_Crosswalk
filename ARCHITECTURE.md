@@ -358,12 +358,15 @@ sequenceDiagram
 
 | Event | Payload | The Ask tab… |
 |---|---|---|
-| `text` | `{"delta": "…"}` | appends streamed answer text |
-| `tool` | `{"name": "get_overlaps", "args": {…}, "status": "start" or "done", "ms": 312}` | shows a collapsed "looked up …" line |
+| `text` | `{"delta": "…", "step": 1}` | appends streamed answer text |
+| `plan` | `{"step": 1}` | the text of that step came before tool calls ("To answer this, I need to…"): shows it dimmed and collapses it once the answer arrives |
+| `tool` | `{"name": "get_overlaps", "args": {…}, "status": "start", "done" or "error", "ms": 312, "step": 2}` | shows a collapsed "looked up …" line |
 | `action` | `{"tool": "show_overlaps", "args": {"target": "CensusTract"}}` | validates, then applies it to the map/list |
 | `citation` | `{"source": "ARCHITECTURE.md > 4. Map tile pipeline"}` | lists sources under the answer |
 | `error` | `{"code": "LLM_UNAVAILABLE", "detail": "…"}` | shows the problem, keeps the history |
-| `done` | `{"usage": {"prompt_tokens": …, "cached": …}}` | re-enables input |
+| `done` | `{"usage": {"prompt_tokens": …, "completion_tokens": …, "cached": …}, "steps": 2}`, or `{"error": "<code>"}` after an error | re-enables input |
+
+Every stream ends with exactly one `done`. Error codes: `LLM_UNAVAILABLE`, `TOOLS_UNAVAILABLE`, `STEP_LIMIT` (6 tool steps), `BUSY` (one turn at a time), `WARMING_UP`, `INTERNAL`. Also: `POST /chat/reset` clears the conversation, and `GET /health` reports the model, the tools and the warm-up (`ready`, `warming` or `degraded`). Bad requests get a 422 `problem+json` with code `INVALID_REQUEST`.
 
 ### 9.5 Prompt layout and caching
 Measured: the model reads new prompt text at **~70–100 tokens/s**, but **reuses text it has already read**. Repeating a 3,400-token opening took 47.3 s the first time and **0.3–0.6 s** afterwards. The design is built around that:
