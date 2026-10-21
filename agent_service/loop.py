@@ -6,7 +6,7 @@ Prompt layout, fixed so mlx_lm.server can reuse its cache (section 9.5):
   3. the new user message: map context + question;
   4. this turn's tool calls and results.
 
-The turn yields Events named as in section 9.4 (text, tool, error, done), plus `plan`: the text
+The turn yields Events named as in section 9.4 (text, tool, action, error, done), plus `plan`: the text
 streamed in that step came before tool calls, so it was the model narrating its plan ("To answer
 this, I need to...") and the Ask tab shows it dimmed. A turn is added to the history only when it
 ends with an answer; a failed turn leaves the history as it was.
@@ -25,19 +25,20 @@ from mcp import Client, StdioServerParameters
 
 from agent_service.llm import Done, LLMClient, LLMUnavailable, TextDelta
 from agent_service.prompts import DATA_TOOLS, SYSTEM_PROMPT, map_context_block
+from agent_service.results import compact
 from agent_service.toolcalls import ToolCallError, extract_tool_calls, strip_tool_markup
+from agent_service.ui_tools import MAX_ACTIONS, SENT, SUGGESTED, UI_TOOLS, check_action
 
 REPO = Path(__file__).resolve().parent.parent
 MCP_PYTHON = os.environ.get("CHAT_MCP_PYTHON", str(REPO / ".venv" / "bin" / "python"))
 MAX_STEPS = 6                 # tool steps per turn; one more model call may then answer
 MAX_CALLS_PER_STEP = 6
-MAX_RESULT_CHARS = 6000       # per tool result sent to the model
 MAX_HISTORY_CHARS = 24_000    # older turns are dropped past this (costs one cache miss)
 
 
 @dataclass(frozen=True)
 class Event:
-    type: str                 # text | plan | tool | error | done
+    type: str                 # text | plan | tool | action | error | done
     data: dict
 
 
@@ -103,12 +104,6 @@ class MCPTools:
         return True, text
 
 
-def _clip(text: str) -> str:
-    if len(text) <= MAX_RESULT_CHARS:
-        return text
-    return text[:MAX_RESULT_CHARS] + f"... (truncated, {len(text)} characters in total)"
-
-
 def trim_history(history: list[dict], budget: int = MAX_HISTORY_CHARS) -> None:
     """Drop the oldest whole turns (each starts with a user message) until the history fits."""
     while len(json.dumps(history)) > budget:
@@ -119,32 +114,35 @@ def trim_history(history: list[dict], budget: int = MAX_HISTORY_CHARS) -> None:
 
 
 class Agent:
-    def __init__(self, llm: LLMClient, tools: ToolBackend, *, max_steps: int = MAX_STEPS,
-                 max_tokens: int = 1024, temperature: float = 0.2):
+    def __init__(self, llm: LLMClient, tools: ToolBackend, *, ui_tools: list[dict] = UI_TOOLS,
+                 max_steps: int = MAX_STEPS, max_tokens: int = 1024, temperature: float = 0.2):
         self.llm, self.tools = llm, tools
         self.max_steps, self.max_tokens, self.temperature = max_steps, max_tokens, temperature
-        self.schemas = {t["function"]["name"]: t["function"]["parameters"] for t in tools.tools}
+        # Data tools, then map tools: a fixed order, so the opening stays byte-identical.
+        self.tool_defs = tools.tools + ui_tools
+        self.ui_names = {t["function"]["name"] for t in ui_tools}
+        self.schemas = {t["function"]["name"]: t["function"]["parameters"] for t in self.tool_defs}
         self.opening = [{"role": "system", "content": SYSTEM_PROMPT}]
 
     async def warm_up(self) -> dict:
         """Have the model server read (and cache) the unchanging opening, so no user waits for it."""
         usage = {}
         async for event in self.llm.stream(self.opening + [{"role": "user", "content": "Hi"}],
-                                           self.tools.tools, max_tokens=1):
+                                           self.tool_defs, max_tokens=1):
             if isinstance(event, Done):
                 usage = event.usage
         return usage
 
-    async def run_turn(self, history: list[dict], question: str,
-                       map_context: dict | None = None) -> AsyncIterator[Event]:
+    async def run_turn(self, history: list[dict], question: str, map_context: dict | None = None,
+                       *, map_control: bool = True) -> AsyncIterator[Event]:
         turn = [{"role": "user", "content": map_context_block(map_context) + question}]
         usage = {"prompt_tokens": 0, "completion_tokens": 0, "cached": 0}
-        step = 0
+        step = actions = 0
         while True:
             step += 1
             done, shown = None, False
             try:
-                async for event in self.llm.stream(self.opening + history + turn, self.tools.tools,
+                async for event in self.llm.stream(self.opening + history + turn, self.tool_defs,
                                                    max_tokens=self.max_tokens, temperature=self.temperature):
                     if isinstance(event, TextDelta):
                         shown = True
@@ -180,6 +178,19 @@ class Agent:
                 assistant["tool_calls"] = [c.to_openai() for c in calls]
             turn.append(assistant)
             for call in calls:
+                if call.name in self.ui_names:              # map tools run in the browser
+                    problem = check_action(call.name, call.arguments)
+                    if problem:
+                        content = f"INVALID_ACTION: {problem}. Nothing changed on the map."
+                    elif actions < MAX_ACTIONS:
+                        actions += 1
+                        yield Event("action", {"tool": call.name, "args": call.arguments, "step": step})
+                        content = SENT if map_control else SUGGESTED
+                    else:
+                        content = (f"TOO_MANY_ACTIONS: at most {MAX_ACTIONS} map actions per answer; "
+                                   f"{call.name} was not sent.")
+                    turn.append({"role": "tool", "tool_call_id": call.id, "content": content})
+                    continue
                 yield Event("tool", {"name": call.name, "args": call.arguments, "status": "start", "step": step})
                 started = time.perf_counter()
                 try:
@@ -190,7 +201,8 @@ class Agent:
                 ms = round((time.perf_counter() - started) * 1000)
                 yield Event("tool", {"name": call.name, "args": call.arguments,
                                      "status": "done" if ok else "error", "ms": ms, "step": step})
-                turn.append({"role": "tool", "tool_call_id": call.id, "content": _clip(text)})
+                turn.append({"role": "tool", "tool_call_id": call.id,
+                             "content": compact(call.name, text) if ok else text})
             for err in errors:
                 turn.append({"role": "tool", "tool_call_id": err.call_id, "content": f"{err.code}: {err.detail}"})
 

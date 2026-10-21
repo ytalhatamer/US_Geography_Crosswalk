@@ -65,6 +65,24 @@ export function overlapping(rows) {
     && WEIGHT_ORDER.some((w) => (row.shares[w]?.afact ?? 0) > 0 || (row.shares[w]?.value ?? 0) > 0));
 }
 
+const CSV_SHARES = [["population", "Population"], ["housing", "HousingUnits"], ["land", "LandArea"]];
+
+/** One overlap-list section as CSV. Text is quoted so GEOIDs keep their leading zeros. */
+export function overlapCsv(rows) {
+  const text = (s) => (s === null || s === undefined ? "" : `"${String(s).replace(/"/g, '""')}"`);
+  const num = (n) => (n === null || n === undefined ? "" : String(n));
+  const header = ["target_geoid", "target_name",
+    ...CSV_SHARES.map(([k]) => `${k}_share`), ...CSV_SHARES.map(([k]) => `share_of_target_${k}`),
+    "population", "housing_units", "land_area_sqmi"];
+  const lines = sortRows(rows).map((row) => [
+    text(row.targetGeoid), text(row.name),
+    ...CSV_SHARES.map(([, w]) => num(row.shares[w]?.afact)),
+    ...CSV_SHARES.map(([, w]) => num(row.shares[w]?.reverse)),
+    ...CSV_SHARES.map(([, w]) => num(row.shares[w]?.value)),
+  ].join(","));
+  return [header.join(","), ...lines].join("\n") + "\n";
+}
+
 /** True when the clicked area has no weight at all for `weight` (afact NULL everywhere). */
 export function zeroWeight(rows, weight) {
   return rows.length > 0 && rows.every((row) => !row.shares[weight] || row.shares[weight].afact === null);

@@ -35,7 +35,14 @@
     <div id="zoom-hint" class="zoom-hint" hidden>
       <span></span> <button type="button">Zoom in</button>
     </div>
-    <aside id="panel" aria-live="polite"></aside>
+    <aside class="side">
+      <div class="tabs" role="tablist" aria-label="Side panel">
+        <button type="button" role="tab" id="tab-panel" aria-controls="panel" aria-selected="true">Overlaps</button>
+        <button type="button" role="tab" id="tab-chat" aria-controls="chat" aria-selected="false" tabindex="-1">Ask</button>
+      </div>
+      <div id="panel" role="tabpanel" aria-labelledby="tab-panel" aria-live="polite"></div>
+      <section id="chat" class="chat" role="tabpanel" aria-labelledby="tab-chat" hidden></section>
+    </aside>
   </main>
   <script type="module" src="/static/js/main.js"></script>
 </body>

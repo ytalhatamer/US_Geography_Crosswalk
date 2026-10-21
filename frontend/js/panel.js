@@ -30,6 +30,7 @@ export function renderSelection(el, { token, geoid, name, alsoIn }, view) {
       <h2>${esc(name)}</h2>
       <p class="geoid">GEOID <code>${esc(geoid)}</code></p>
       ${also}
+      <button class="ask" data-action="ask-area">Ask about this</button>
       <button class="close" data-action="clear" aria-label="Clear selection">×</button>
     </header>
     <div class="view-controls">
@@ -50,6 +51,8 @@ export function renderSelection(el, { token, geoid, name, alsoIn }, view) {
       <section class="target" data-target="${g.token}" style="--c:${g.color}" aria-busy="true">
         <header>
           <h3>${esc(g.label)} <span class="count"></span></h3>
+          <button class="ask-target" data-action="ask-target" data-target="${g.token}"
+            aria-label="Ask about ${esc(g.label)} overlaps">Ask</button>
           <button class="show" data-action="show" data-target="${g.token}"
             ${g.drawable ? "" : `disabled title="${esc(g.note)}"`}>Show on map</button>
         </header>
@@ -101,8 +104,11 @@ export function renderTarget(el, token, target, result, view) {
         </tr>`).join("")}
       </tbody>
     </table>
-    ${sorted.length > ROWS_SHOWN ? `<button class="more" data-action="expand" data-target="${target}">
-      ${expanded ? "Show fewer" : `Show all ${sorted.length}`}</button>` : ""}`;
+    <div class="section-tools">
+      ${sorted.length > ROWS_SHOWN ? `<button class="more" data-action="expand" data-target="${target}">
+        ${expanded ? "Show fewer" : `Show all ${sorted.length}`}</button>` : "<span></span>"}
+      <button class="csv" data-action="csv" data-target="${target}">Download CSV</button>
+    </div>`;
 }
 
 /** Shares used to shade the map overlay: target geoid -> share for `weight`. */

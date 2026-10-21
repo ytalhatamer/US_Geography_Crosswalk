@@ -78,7 +78,7 @@ Plan: [plan.md](plan.md) · Spec: [../docs/specs/local-chatbot.md](../docs/specs
   - **Files:** `agent_service/app.py`, `agent_service/events.py`, `agent_service/tests/test_app.py`
   - **Depends on:** T5
 
-### ☐ Checkpoint A
+### ☑ Checkpoint A (committed 4473018, 2026-10-15)
 - **Real model, via curl:** story 1 (60614 → Cook County) and story 4 (01001 → asks).
 - **Tests:** all suites pass.
 - **Measured:** first-event time and memory.
@@ -86,7 +86,19 @@ Plan: [plan.md](plan.md) · Spec: [../docs/specs/local-chatbot.md](../docs/specs
 
 ## Phase 2: Chat inside the map
 
-- [ ] **T7 Ask tab: streaming text, tool steps, errors** (M)
+- [x] **T6b Compact tool results** (S, added 2026-10-19). Done 2026-10-19: 11 tests (100 total); real results shrink 15–19× (Cook → tracts 33,100 → 1,790 chars); live turn 3 47.5 s → 31.5 s, still over 25 s: ~18 s is the model writing a 368-token 11-geography summary (left for T16)
+  - **Acceptance:**
+    - `agent_service/results.py` shrinks big tool results before the model sees them: exact counts and totals kept, top 5 rows per geography, and a note that the full list can be shown with `show_overlaps` / `focus_list`;
+    - it replaces the blind 6,000-character cut in `loop.py`, which could hand the model partial JSON;
+    - the prompt says: for a long list, give the count and the top few, and show the rest on the map;
+    - the prompt says: pass `targets` to `get_overlaps` when the question names a geography.
+  - **Verify:**
+    - unit tests per tool (get_overlaps, crosswalk, apportion, small results unchanged);
+    - live: "The county, please." after story 4 answers in ≤ 25 s (was 47 s).
+  - **Files:** `agent_service/results.py`, `agent_service/loop.py`, `agent_service/prompts.py`, `agent_service/tests/test_results.py`
+  - **Depends on:** T5
+
+- [x] **T7 Ask tab: streaming text, tool steps, errors** (M). Done 2026-10-19: `chat.js` + pure `chatstream.js` (9 node tests, 16 total); Chrome: story 1 streams with collapsed steps; selected-area context answered in 1 lookup; model server stopped → clear message, map unaffected. Fixed on the way: the model guessed an area from the view when none was selected (prompt rule added); turn timings now logged. Found: tool-first answers show their first step only once the call is written (~3–6 s), see T16
   - **Acceptance:**
     - an "Ask" tab beside the overlap list;
     - messages stream in; tool steps show collapsed ("Looked up overlaps…");
@@ -96,7 +108,7 @@ Plan: [plan.md](plan.md) · Spec: [../docs/specs/local-chatbot.md](../docs/specs
   - **Files:** `frontend/js/chat.js`, `frontend/index.html`, `frontend/style.css`, `frontend/js/main.js` (context getter)
   - **Depends on:** T6
 
-- [ ] **T8 UI tools in the service** (S)
+- [x] **T8 UI tools in the service** (S). Done 2026-10-19: `ui_tools.py` (8 tools, tokens checked against the registry); actions never reach MCP; cap of 5 across steps; 8 tests (108 total); prompt "Map" section
   - **Acceptance:**
     - `agent_service/ui_tools.py` defines the 8 UI tools;
     - the loop sends each one as an `action` event and gives the model `{"status": "sent"}`;
@@ -105,24 +117,35 @@ Plan: [plan.md](plan.md) · Spec: [../docs/specs/local-chatbot.md](../docs/specs
   - **Files:** `agent_service/ui_tools.py`, `agent_service/loop.py`, `agent_service/tests/test_ui_tools.py`
   - **Depends on:** T5, T6
 
-- [ ] **T9 Browser action dispatcher** (M)
+- [x] **T9 Browser action dispatcher** (M). Done 2026-10-19: `actions.js` (pure validation + labels), app API + ordered action queue in `main.js`, per-section Download CSV (leading zeros kept), Overlaps-tab dot + scroll on return; 7 node tests (23 total). Chrome: story 2 drew the district (after adding a `map` hint to get_overlaps results; the system-prompt rule alone wasn't enough), tracts shown + list expanded, CD120 refused. Added: the service runs the same checks (`check_action`) so the model hears INVALID_ACTION instead of claiming success; 15 tests (123 total). Docs (§9.3/9.4) to update with T10b
   - **Acceptance:**
     - `frontend/js/actions.js` (pure) validates each action: geography is one of the 12 tokens, GEOID has the right digit count, required arguments are present;
     - valid actions map to app calls;
     - `main.js` exposes a small app API (`select`, `setActive`, `drawOverlay`, `clearSelection`, `fitTo`, `highlight`);
     - `panel.js` can focus and expand a section;
-    - invalid actions are shown as "skipped" with the reason.
-  - **Verify:** `node --test frontend/tests/actions.test.mjs`; in Chrome, story 2 draws the districts and scrolls the list.
+    - invalid actions are shown as "skipped" with the reason;
+    - each list section has a "Download CSV" button built from the rows already in the browser (added 2026-10-19; the API export is whole-table only).
+  - **Verify:** `node --test frontend/tests/actions.test.mjs`; in Chrome, story 2 draws the districts and scrolls the list; a section's CSV keeps leading zeros.
   - **Files:** `frontend/js/actions.js`, `frontend/tests/actions.test.mjs`, `frontend/js/main.js`, `frontend/js/panel.js`, `frontend/js/chat.js`
   - **Depends on:** T7, T8
 
-- [ ] **T10 Map-control toggle, suggestion buttons, Ask buttons** (S)
+- [x] **T10 Map-control toggle, suggestion buttons, Ask buttons** (S). Done 2026-10-19: toggle on by default, remembered; off → actions become buttons and the request carries `map_control: false`, so the model hears `suggested` and says "click to show" instead of claiming the map changed; Ask buttons on the header and each section pre-fill questions. Chrome: story 6 off (map unchanged, click applied) and on
   - **Acceptance:**
     - "Let the assistant control the map" is **on** by default and remembered per browser;
     - when off, actions appear as buttons and nothing changes until clicked;
     - "Ask" buttons on the selection header and on each list section pre-fill a question.
   - **Verify:** Chrome: story 6 with the toggle off, then on; pre-filled questions from both kinds of Ask button.
   - **Files:** `frontend/js/chat.js`, `frontend/js/panel.js`, `frontend/style.css`
+  - **Depends on:** T9
+
+- [ ] **T10b Results for many areas: `show_result`** (M, added 2026-10-19)
+  - **Acceptance:**
+    - a `show_result` UI tool carries a query (crosswalk or apportion: source, target, ids, weight, method, values), never the data;
+    - the browser validates it (tokens, GEOID digits, at most 500 ids) and runs it against the API itself;
+    - a results section shows the rows with a CSV download, and the target areas are shaded on the map when drawable;
+    - ARCHITECTURE.md §9.3 documents it.
+  - **Verify:** service tests (action event); `node --test` for validation; Chrome: "Move these jobs to counties: 36003 1000, 36067 500" shows the table and map.
+  - **Files:** `agent_service/ui_tools.py`, `frontend/js/actions.js`, `frontend/js/results.js`, `frontend/js/main.js`, tests
   - **Depends on:** T9
 
 ### ☐ Checkpoint B

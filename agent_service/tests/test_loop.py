@@ -8,6 +8,7 @@ from agent_service.loop import Agent, MCPTools, ToolsUnavailable, trim_history
 from agent_service.prompts import DATA_TOOLS, OUT_OF_SCOPE_MESSAGE, SYSTEM_PROMPT
 from agent_service.tests.fake_llm import STREAMS, replay_transport, text_reply
 from agent_service.tests.test_toolcalls import SCHEMAS
+from agent_service.ui_tools import UI_TOOL_NAMES
 
 pytestmark = pytest.mark.anyio
 
@@ -194,7 +195,8 @@ async def test_settings_sent_to_the_model():
     await run(agent, [], "Say OK.")
     await llm.aclose()
     assert seen[0]["temperature"] == 0.2 and seen[0]["max_tokens"] == 1024
-    assert [t["function"]["name"] for t in seen[0]["tools"]] == list(DATA_TOOLS)
+    names = [t["function"]["name"] for t in seen[0]["tools"]]
+    assert names[:len(DATA_TOOLS)] == list(DATA_TOOLS) and set(names[len(DATA_TOOLS):]) == UI_TOOL_NAMES
 
 
 async def test_warm_up_sends_only_the_opening():

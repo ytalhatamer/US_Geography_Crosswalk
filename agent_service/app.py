@@ -29,6 +29,11 @@ from agent_service.llm import LLMClient, LLMUnavailable
 from agent_service.loop import Agent, Event, MCPTools
 
 log = logging.getLogger("agent_service")
+if not log.handlers:            # uvicorn only configures its own loggers; show turn timings too
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s: %(message)s"))
+    log.addHandler(_handler)
+    log.setLevel(logging.INFO)
 CORS_ORIGINS = os.environ.get("CHAT_CORS_ORIGINS", "http://127.0.0.1:8000,http://localhost:8000")
 MAX_MESSAGE_CHARS = 2000
 MAX_CONTEXT_CHARS = 2000
@@ -38,6 +43,7 @@ PROBLEM_JSON = "application/problem+json"
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
     map_context: dict | None = Field(None, description="What the user is looking at, from the map app.")
+    map_control: bool = Field(True, description="False: map actions are offered as buttons, not applied.")
 
     @field_validator("message")
     @classmethod
@@ -133,7 +139,8 @@ def create_app(agent_factory=default_agent, *, warm_up: bool = True) -> FastAPI:
             return
         async with state.lock:
             started = time.perf_counter()
-            async for event in state.agent.run_turn(state.history, req.message, req.map_context):
+            async for event in state.agent.run_turn(state.history, req.message, req.map_context,
+                                                    map_control=req.map_control):
                 if event.type in ("done", "error"):
                     log.info("turn %s in %.1fs: %s", event.type, time.perf_counter() - started,
                              event.data.get("code") or event.data.get("usage"))
@@ -165,7 +172,8 @@ def create_app(agent_factory=default_agent, *, warm_up: bool = True) -> FastAPI:
         return {"status": status,
                 "model": {"url": llm.base_url if llm else None, "name": llm.model if llm else None,
                           "reachable": reachable},
-                "tools": {"ok": tools_ok, "names": list(state.agent.schemas) if tools_ok else [],
+                "tools": {"ok": tools_ok,
+                          "names": [t["function"]["name"] for t in state.agent.tools.tools] if tools_ok else [],
                           "error": state.tools_error},
                 "warm_up": {k: state.warm[k] for k in ("done", "seconds", "error")},
                 "busy": state.lock.locked(), "history_messages": len(state.history)}

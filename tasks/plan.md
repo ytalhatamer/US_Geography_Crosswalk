@@ -47,10 +47,12 @@ T14 start/stop scripts (needs T6)   T15 evals (needs T6, T8, T12, T13)   T16 tun
 **Checkpoint A:** with curl and the real model, user story 1 (60614 → Cook) streams a correct answer, and story 4 (01001) names both meanings. All tests pass. First-event time measured. Review with you, then commit.
 
 ### Phase 2: Chat inside the map
+- T6b Compact tool results (exact counts, top rows; the full list goes to the map)
 - T7 Ask tab: streaming text, tool steps, errors
 - T8 UI tools in the service (action events)
 - T9 Browser action dispatcher: validation + app API
 - T10 Map-control toggle, suggestion buttons, Ask buttons
+- T10b `show_result`: results for many areas, run by the browser from the model's query
 
 **Checkpoint B:** in Chrome, stories 1, 2, 5 and 6 work, and an invalid action is rejected. All tests pass. Review, then commit.
 

@@ -1,7 +1,9 @@
 // App wiring: state, controls, map <-> panel, URL hash (#geo=ZCTA&id=36067&show=County&w=Population).
 import { checkCatalog, overlapsFor, resolveGeoid, searchGeographies } from "./api.js";
+import { validateAction } from "./actions.js";
+import { initChat } from "./chat.js";
 import { GEO, GEOGRAPHIES, WEIGHTS } from "./config.js";
-import { mergeWeights } from "./crosswalk.js";
+import { mergeWeights, overlapCsv, overlapping } from "./crosswalk.js";
 import { CrosswalkMap } from "./map.js";
 import { overlayShares, renderEmpty, renderSelection, renderTarget } from "./panel.js";
 
@@ -111,6 +113,32 @@ async function drawOverlay(target, { fit = true } = {}) {
   if (fit) map.fitTo(target, [...shares.keys()]);
 }
 
+/** Pre-fill the Ask tab with a question about the selection (or one geography of its list). */
+function askAbout(target) {
+  const { token, geoid, name } = state.selected;
+  let question = `Tell me about ${name} (${GEO[token].label} ${geoid}).`;
+  if (target) {
+    const rows = state.results.get(target)?.rows;
+    const count = rows ? overlapping(rows).length : null;
+    const label = GEO[target].label;
+    question = count > 1 ? `Why is ${name} split across ${count} ${label} areas?`
+      : count === 1 ? `How does ${name} fit within its ${label}?`
+      : `Which ${label} areas does ${name} overlap?`;
+  }
+  showTab("chat");
+  chat.prefill(question);
+}
+
+function downloadCsv(target) {
+  const result = state.results.get(target);
+  if (!result?.rows || !state.selected) return;
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([overlapCsv(result.rows)], { type: "text/csv" }));
+  link.download = `${state.selected.token}_${state.selected.geoid}_${target}.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
 // ---- panel events (delegated) ----------------------------------------------------------------
 panel.addEventListener("click", (e) => {
   const button = e.target.closest("[data-action]");
@@ -123,6 +151,8 @@ panel.addEventListener("click", (e) => {
     else state.view.expanded.add(target);
     renderTarget(panel, state.selected.token, target, state.results.get(target), state.view);
   }
+  if (action === "csv") downloadCsv(target);
+  if (action === "ask-area" || action === "ask-target") askAbout(action === "ask-target" ? target : null);
   if (action === "show") {
     state.view.overlay = state.view.overlay === target ? null : target;
     if (state.view.overlay) drawOverlay(target);
@@ -177,6 +207,157 @@ search.addEventListener("keydown", (e) => {
   if (e.key === "Enter") searchResults.querySelector("button")?.click();
 });
 
+// ---- side panel tabs and the Ask tab ---------------------------------------------------------
+const tabs = { panel: $("#tab-panel"), chat: $("#tab-chat") };
+
+function showTab(name) {
+  for (const [key, tab] of Object.entries(tabs)) {
+    const on = key === name;
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on ? 0 : -1;
+    $(`#${key}`).hidden = !on;
+  }
+  try {
+    localStorage.setItem("crosswalk.tab", name);
+  } catch {
+    // storage blocked: the tab just isn't remembered
+  }
+  if (name === "chat") {
+    chat.checkHealth();
+    chat.focus();
+  } else {
+    tabs.panel.classList.remove("updated");
+    const focus = state.pendingFocus;
+    state.pendingFocus = null;
+    if (focus) requestAnimationFrame(() => focusSection(focus));
+  }
+}
+for (const [key, tab] of Object.entries(tabs)) tab.addEventListener("click", () => showTab(key));
+$(".tabs").addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  const next = tabs.panel.getAttribute("aria-selected") === "true" ? "chat" : "panel";
+  showTab(next);
+  tabs[next].focus();
+});
+
+/** What the user is looking at, sent with every question (kept small: it's part of the prompt). */
+function mapContext() {
+  const center = map.map.getCenter();
+  const counts = {};
+  for (const [target, result] of state.results) if (result.rows) counts[target] = overlapping(result.rows).length;
+  return {
+    layer: state.active,
+    selected: state.selected
+      ? { geo_type: state.selected.token, geoid: state.selected.geoid, name: state.selected.name } : null,
+    overlay: state.view.overlay,
+    weight: state.view.weight,
+    mode: state.view.mode,
+    overlap_counts: state.selected ? counts : undefined,
+    view: { zoom: +map.map.getZoom().toFixed(1), center: [+center.lng.toFixed(3), +center.lat.toFixed(3)] },
+  };
+}
+
+// ---- map actions from the assistant (checked by actions.js first) -----------------------------
+function syncViewControls() {
+  const weight = panel.querySelector('select[name="weight"]');
+  if (weight) weight.value = state.view.weight;
+  const mode = panel.querySelector(`input[name="mode"][value="${state.view.mode}"]`);
+  if (mode) mode.checked = true;
+}
+
+function focusSection(target) {
+  const section = panel.querySelector(`section[data-target="${target}"]`);
+  if (!section) return;
+  section.scrollIntoView({ block: "start", behavior: "smooth" });
+  section.classList.add("flash");
+  setTimeout(() => section.classList.remove("flash"), 1600);
+}
+
+/** The list changed while the Ask tab may be open: mark the Overlaps tab, scroll later if hidden. */
+function panelChanged(focus) {
+  if (focus) state.pendingFocus = focus;
+  if (panel.hidden) {
+    tabs.panel.classList.add("updated");
+  } else if (state.pendingFocus) {
+    focusSection(state.pendingFocus);
+    state.pendingFocus = null;
+  }
+}
+
+const ACTIONS = {
+  async select_area({ geo_type, geoid }) {
+    await select(geo_type, geoid, null, { fly: true });
+    panelChanged();
+  },
+  async set_layer({ geo_type }) {
+    await setActive(geo_type);
+  },
+  async show_overlaps({ target, weight }) {
+    if (weight) state.view.weight = weight;
+    syncViewControls();
+    state.view.overlay = target;
+    await drawOverlay(target);
+    rerenderTargets();
+    writeHash();
+    panelChanged(target);
+  },
+  async focus_list({ target, expand }) {
+    if (expand) {
+      state.view.expanded.add(target);
+      const result = state.results.get(target);
+      if (result) renderTarget(panel, state.selected.token, target, result, state.view);
+    }
+    panelChanged(target);
+  },
+  async set_view({ weight, mode }) {
+    if (weight) state.view.weight = weight;
+    if (mode) state.view.mode = mode;
+    syncViewControls();
+    if (state.selected) rerenderTargets();
+    if (state.view.overlay) await drawOverlay(state.view.overlay, { fit: false });
+    writeHash();
+    panelChanged();
+  },
+  async highlight({ geo_type, geoids }) {
+    state.view.overlay = null;
+    if (state.selected) rerenderTargets();
+    await map.showOverlay(geo_type, new Map(geoids.map((id) => [id, 1])));
+    writeHash();
+  },
+  async fit_map({ geo_type, geoids }) {
+    await map.fitTo(geo_type, geoids);
+  },
+  async clear_selection() {
+    clearSelection();
+    panelChanged();
+  },
+};
+const NEEDS_SELECTION = new Set(["show_overlaps", "focus_list"]);
+let actionQueue = Promise.resolve();
+
+/** Check, then run in arrival order (select_area finishes loading before show_overlaps draws). */
+function runAction(action) {
+  const run = async () => {
+    const check = validateAction(action);
+    if (!check.ok) return { status: "skipped", reason: check.reason };
+    if (NEEDS_SELECTION.has(action.tool) && !state.selected) return { status: "skipped", reason: "no area is selected" };
+    if (action.tool === "show_overlaps" && action.args.target === state.selected.token) {
+      return { status: "skipped", reason: "that is the selected area's own geography" };
+    }
+    try {
+      await ACTIONS[action.tool](action.args ?? {});
+      return { status: "applied" };
+    } catch (err) {
+      return { status: "skipped", reason: err.message };
+    }
+  };
+  const result = actionQueue.then(run);
+  actionQueue = result.catch(() => {});
+  return result;
+}
+
+const chat = initChat($("#chat"), { getContext: mapContext, onAction: runAction });
+
 // ---- URL hash ----------------------------------------------------------------------------------
 function writeHash() {
   const params = new URLSearchParams({ geo: state.active });
@@ -197,6 +378,13 @@ async function start() {
     state.fitOverlay = true;
   }
   checkCatalog().catch((err) => console.warn("API catalog unavailable:", err.message));
+  let tab = "panel";
+  try {
+    tab = localStorage.getItem("crosswalk.tab") === "chat" ? "chat" : "panel";
+  } catch {
+    // storage blocked: start on the overlap list
+  }
+  if (tab === "chat") showTab("chat");
   await setActive(geo);
   if (params.get("id")) await select(geo, params.get("id"), null, { fly: !state.view.overlay });
 }

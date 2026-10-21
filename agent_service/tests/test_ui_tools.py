@@ -1,0 +1,128 @@
+"""Map tools: sent to the browser as `action` events, never run on the server, at most 5 a turn."""
+import pytest
+
+from agent_service.llm import LLMClient
+from agent_service.loop import Agent
+from agent_service.tests.fake_llm import replay_transport, text_reply
+from agent_service.tests.test_loop import FakeTools, call_reply
+from agent_service.ui_tools import GEOID_LENGTHS, MAX_ACTIONS, SENT, UI_TOOL_NAMES, UI_TOOLS, check_action
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+async def run(*replies, tools=None, requests=None):
+    tools = tools or FakeTools()
+    llm = LLMClient("http://fake", transport=replay_transport(*replies, requests=requests))
+    events = [(e.type, e.data) async for e in Agent(llm, tools).run_turn([], "q")]
+    await llm.aclose()
+    return events, tools
+
+
+def test_tokens_and_geoid_lengths_match_the_registry():
+    from pipeline.registry import GEOGRAPHIES
+    assert GEOID_LENGTHS == {g.token: g.geoid_length for g in GEOGRAPHIES}
+
+
+def test_the_eight_tools_of_the_design():
+    assert [t["function"]["name"] for t in UI_TOOLS] == [
+        "select_area", "set_layer", "show_overlaps", "focus_list", "set_view", "highlight", "fit_map",
+        "clear_selection"]
+    assert all(t["function"]["description"].startswith("Map:") for t in UI_TOOLS)
+
+
+async def test_show_overlaps_becomes_an_action_and_the_model_gets_sent():
+    seen = []
+    events, tools = await run(call_reply("show_overlaps", target="UnifiedSchoolDistrict"),
+                              text_reply("Shown on the map."), requests=seen)
+    assert events[0] == ("action", {"tool": "show_overlaps", "args": {"target": "UnifiedSchoolDistrict"}, "step": 1})
+    assert [t for t, _ in events] == ["action", "text", "done"]
+    assert tools.calls == []                                    # never reaches the MCP server
+    assert seen[1]["messages"][-1]["content"] == SENT
+
+
+async def test_arguments_are_typed_from_the_schema():
+    events, _ = await run(text_reply('<function=focus_list><parameter=target>County</parameter>'
+                                     '<parameter=expand>true</parameter></function>'
+                                     '<function=fit_map><parameter=geo_type>County</parameter>'
+                                     '<parameter=geoids>["01001", "01003"]</parameter></function>'),
+                          text_reply("Done."))
+    actions = [d for t, d in events if t == "action"]
+    assert actions[0]["args"] == {"target": "County", "expand": True}
+    assert actions[1]["args"] == {"geo_type": "County", "geoids": ["01001", "01003"]}
+
+
+async def test_a_sixth_action_is_dropped_and_reported():
+    many = "".join(f"<function=highlight><parameter=geo_type>County</parameter>"
+                   f"<parameter=geoids>[\"0100{i}\"]</parameter></function>" for i in range(6))
+    seen = []
+    events, _ = await run(text_reply(many), text_reply("Done."), requests=seen)
+    assert sum(t == "action" for t, _ in events) == MAX_ACTIONS
+    refused = [m["content"] for m in seen[1]["messages"] if m["role"] == "tool" and m["content"] != SENT]
+    assert len(refused) == 1 and refused[0].startswith("TOO_MANY_ACTIONS")
+
+
+async def test_the_cap_counts_across_steps():
+    replies = [call_reply("set_layer", geo_type="County") for _ in range(MAX_ACTIONS + 1)] + [text_reply("ok")]
+    events, _ = await run(*replies)
+    assert sum(t == "action" for t, _ in events) == MAX_ACTIONS
+
+
+async def test_data_and_map_tools_in_one_step():
+    events, tools = await run(text_reply('<function=get_overlaps><parameter=geo_type>ZCTA</parameter>'
+                                         '<parameter=geoid>36067</parameter></function>'
+                                         '<function=select_area><parameter=geo_type>ZCTA</parameter>'
+                                         '<parameter=geoid>36067</parameter></function>'),
+                              text_reply("Done."))
+    assert tools.calls == [("get_overlaps", {"geo_type": "ZCTA", "geoid": "36067"})]
+    assert [t for t, _ in events] == ["tool", "tool", "action", "text", "done"]
+
+
+async def test_map_tools_follow_the_data_tools_in_every_request():
+    seen = []
+    await run(text_reply("Hi."), requests=seen)
+    names = [t["function"]["name"] for t in seen[0]["tools"]]
+    assert set(names[-len(UI_TOOLS):]) == UI_TOOL_NAMES and len(names) == 5 + len(UI_TOOLS)
+
+
+@pytest.mark.parametrize(("name", "args", "problem"), [
+    ("select_area", {"geo_type": "ZCTA", "geoid": "02139"}, None),
+    ("focus_list", {"target": "CD120", "expand": True}, None),
+    ("set_view", {"mode": "reverse"}, None),
+    ("clear_selection", {}, None),
+    ("show_overlaps", {"target": "CD120"}, "no map boundaries"),
+    ("highlight", {"geo_type": "CD120", "geoids": ["0106"]}, "no map boundaries"),
+    ("set_layer", {"geo_type": "Zip"}, "unknown geography"),
+    ("select_area", {"geo_type": "ZCTA", "geoid": "2139"}, "5-digit"),
+    ("fit_map", {"geo_type": "County", "geoids": []}, "1 to 500"),
+    ("highlight", {"geo_type": "County", "geoids": ["01001", "1003"]}, "5-digit"),
+    ("show_overlaps", {"target": "County", "weight": "Jobs"}, "unknown weight"),
+    ("set_view", {}, "needs a weight or a mode"),
+])
+def test_check_action_matches_the_browser_rules(name, args, problem):
+    result = check_action(name, args)
+    assert (result is None) if problem is None else (problem in result)
+
+
+async def test_an_impossible_action_is_not_sent_and_the_model_is_told():
+    seen = []
+    events, _ = await run(call_reply("show_overlaps", target="CD120"), text_reply("It can't be drawn yet."),
+                          requests=seen)
+    assert [t for t, _ in events] == ["text", "done"]
+    reply = seen[1]["messages"][-1]["content"]
+    assert reply.startswith("INVALID_ACTION:") and "no map boundaries" in reply
+
+
+async def test_with_map_control_off_the_model_hears_suggested():
+    seen = []
+    tools = FakeTools()
+    llm = LLMClient("http://fake", transport=replay_transport(call_reply("show_overlaps", target="County"),
+                                                              text_reply("Click to show it."), requests=seen))
+    events = [(e.type, e.data) async for e in Agent(llm, tools).run_turn([], "q", map_control=False)]
+    await llm.aclose()
+    assert events[0][0] == "action"                       # still sent, as a suggestion button
+    assert '"status":"suggested"' in seen[1]["messages"][-1]["content"]

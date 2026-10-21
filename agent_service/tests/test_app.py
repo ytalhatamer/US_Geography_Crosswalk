@@ -203,3 +203,13 @@ async def test_cors_allows_only_the_map_app(origin, allowed):
 async def test_mcp_server_launches_from_main_venv_over_stdio():
     async with MCPTools() as tools:                          # listing needs no API
         assert [t["function"]["name"] for t in tools.tools] == list(DATA_TOOLS)
+
+
+async def test_map_control_flag_reaches_the_model():
+    seen = []
+    factory = agent_factory(text_reply("H"), text_reply('<function=set_layer><parameter=geo_type>County</parameter></function>'),
+                            text_reply("You can click it."), requests=seen)
+    async with served(factory) as (app, client):
+        resp = await client.post("/chat", json={"message": "Switch to counties", "map_control": False})
+    assert [t for t, _ in parse(resp.text)] == ["action", "text", "done"]
+    assert '"status":"suggested"' in seen[2]["messages"][-1]["content"]
