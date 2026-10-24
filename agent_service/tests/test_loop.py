@@ -48,7 +48,7 @@ def make_agent(*replies, tools=None, requests=None):
 
 
 async def run(agent, history, question, map_context=None):
-    return [(e.type, e.data) async for e in agent.run_turn(history, question, map_context)]
+    return [(e.type, e.data) async for e in agent.run_turn(history, question, map_context) if not (e.type == "tool" and e.data.get("status") == "preparing")]
 
 
 def kinds(events):
@@ -196,7 +196,8 @@ async def test_settings_sent_to_the_model():
     await llm.aclose()
     assert seen[0]["temperature"] == 0.2 and seen[0]["max_tokens"] == 1024
     names = [t["function"]["name"] for t in seen[0]["tools"]]
-    assert names[:len(DATA_TOOLS)] == list(DATA_TOOLS) and set(names[len(DATA_TOOLS):]) == UI_TOOL_NAMES
+    assert names[:len(DATA_TOOLS)] == list(DATA_TOOLS) and names[len(DATA_TOOLS)] == "out_of_scope"
+    assert set(names[len(DATA_TOOLS) + 1:]) == UI_TOOL_NAMES                  # no index here: no search_docs
 
 
 async def test_warm_up_sends_only_the_opening():
@@ -219,8 +220,9 @@ def test_trim_history_drops_whole_old_turns():
     assert history[0]["content"].startswith("q2") and len(history) == 8
 
 
-def test_prompt_states_scope_and_fixed_message():
-    assert OUT_OF_SCOPE_MESSAGE in SYSTEM_PROMPT
+def test_prompt_states_scope_and_the_numbers_rule():
+    assert "call the out_of_scope tool and nothing else" in SYSTEM_PROMPT
+    assert OUT_OF_SCOPE_MESSAGE not in SYSTEM_PROMPT          # the model never writes the refusal itself
     assert "Every number you state comes from a tool result" in SYSTEM_PROMPT
 
 

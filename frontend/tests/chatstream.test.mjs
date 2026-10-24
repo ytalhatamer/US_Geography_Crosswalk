@@ -93,3 +93,24 @@ test("markdown lists and paragraphs", () => {
                "<p>Two options:</p><ol><li><strong>ZCTA 01001</strong></li><li>County</li></ol><p>Which one?</p>");
   assert.equal(renderMarkdown("- a\n- `b`"), "<ul><li>a</li><li><code>b</code></li></ul>");
 });
+
+test("out-of-scope answers are flagged and doc searches labelled", () => {
+  const answer = play([["text", { delta: "This question is out of scope.", step: 1 }],
+                       ["done", { usage: null, steps: 0, out_of_scope: true }]]);
+  assert.equal(answer.outOfScope, true);
+  assert.equal(play([["done", { usage: null, steps: 0 }]]).outOfScope, false);
+  assert.equal(describeTool("search_docs", { query: "afact" }), "Searched the docs for “afact”");
+});
+
+test("a preparing step becomes the real step, or disappears if no call follows", () => {
+  const answer = play([
+    ["tool", { name: "get_overlaps", args: {}, status: "preparing", step: 1 }],
+    ["tool", { name: "get_overlaps", args: { geoid: "60614" }, status: "start", step: 1 }],
+    ["tool", { name: "get_overlaps", args: { geoid: "60614" }, status: "done", ms: 9, step: 1 }],
+    ["tool", { name: "find_geography", args: {}, status: "preparing", step: 2 }],
+    ["text", { delta: "Done.", step: 2 }],
+    ["done", { usage: null, steps: 1 }],
+  ]);
+  assert.deepEqual(answer.blocks[0].items.map((i) => [i.name, i.status, i.args.geoid]), [["get_overlaps", "done", "60614"]]);
+  assert.equal(answer.blocks.length, 2);
+});

@@ -5,7 +5,7 @@ US Geography Crosswalk turns Geocorr 2022's per-pair downloads into a single fas
 - an interactive map;
 - an MCP server for AI agents.
 
-A local LLM chatbot that can also drive the map is **planned** (dashed in the diagrams). Its model and runtime are already installed and tested.
+- a local LLM chatbot (the map's **Ask** tab) that answers from the tools and the docs and can drive the map.
 
 | Part | Where | Status |
 |---|---|---|
@@ -13,7 +13,7 @@ A local LLM chatbot that can also drive the map is **planned** (dashed in the di
 | REST API + docs pages | `backend/` | Built, **frozen** |
 | Map app + tile builder | `frontend/` | Built |
 | MCP server + agent toolkit | `mcp_server/` | Built |
-| Local Qwen RAG chatbot | `agent_service/`, `rag/`, `frontend/js/chat.js` | Planned; model + runtime installed and tested |
+| Local Qwen RAG chatbot | `agent_service/`, `rag/`, `evals/`, `scripts/`, `frontend/js/chat.js` | Built (2026-10-24) |
 
 ## 1. System overview
 
@@ -48,22 +48,19 @@ flowchart LR
   mcp["MCP server<br/>mcp_server/"] --> rest
   clients["Claude Code / Desktop<br/>other MCP clients"] --> mcp
 
-  subgraph planned["Planned: local chatbot"]
+  subgraph local["Local chatbot"]
     chat["agent_service :8001"]
     llm["mlx_lm.server :8080<br/>Qwen3.6-27B 4-bit"]
     rag[("RAG index<br/>data/rag/")]
   end
-  browser -.-> chat
-  chat -.-> llm
-  chat -.-> rag
-  chat -.-> mcp
-
-  classDef plannedNode stroke-dasharray: 5 5,fill:#f6f6f6,color:#555
-  class chat,llm,rag plannedNode
+  browser -->|"Ask tab: POST /chat (SSE)"| chat
+  chat --> llm
+  chat --> rag
+  chat -->|"stdio"| mcp
 ```
 
 **The rules the design follows:**
-- **The REST API is the single source of truth.** The map, the MCP server and the planned chatbot all go through it. None of them reads the Parquet store directly.
+- **The REST API is the single source of truth.** The map, the MCP server and the chatbot all go through it. None of them reads the Parquet store directly.
 - **The backend is frozen.** New features live in separate processes or in the frontend.
 - **Numbers come from the API; knowledge comes from documents.** An agent never guesses a share.
 
@@ -78,13 +75,17 @@ flowchart TB
   backend --> svc["services/crosswalk_service.py"]
   backend --> btests["tests/ (API, export, errors, docs, county-vs-ZCTA, real data)"]
   root --> frontend["frontend/<br/>index.html · style.css"]
-  frontend --> fjs["js/ config · api · map · panel · crosswalk · main"]
+  frontend --> fjs["js/ config · api · map · panel · crosswalk · main<br/>chat · chatstream · actions · results"]
   frontend --> ftools["tools/build_tiles.py"]
-  frontend --> ftests["tests/crosswalk.test.mjs"]
+  frontend --> ftests["tests/ crosswalk · chatstream · actions · results"]
   root --> mcpdir["mcp_server/<br/>toolkit.py · detect.py · server.py · tests/"]
+  root --> agent["agent_service/<br/>app · loop · llm · toolcalls · prompts · results<br/>ui_tools · docs_tool · events · tests/"]
+  root --> ragdir["rag/<br/>build_index · embedder · search · tests/"]
+  root --> evalsdir["evals/<br/>cases.yaml · run.py · scoring.py · results.md · reports/"]
+  root --> scriptsdir["scripts/<br/>start_all.sh · stop_all.sh"]
   root --> docsdir["docs/REST_EXAMPLES.md · docs/MCP_EXAMPLES.md · examples/mcp_demo.py"]
-  root --> gen["Generated, gitignored:<br/>crosswalks/*.csv · data/ · frontend/tiles/ · frontend/tools/.cache/ · .venv-llm/"]
-  root --> cfg[".mcp.json · pytest.ini · requirements-agents.txt"]
+  root --> gen["Generated, gitignored:<br/>crosswalks/*.csv · data/ (incl. data/rag/) · frontend/tiles/<br/>frontend/tools/.cache/ · .venv-llm/ · logs/"]
+  root --> cfg[".mcp.json · pytest.ini · requirements-agents.txt · requirements-chat.txt"]
 
   classDef generated fill:#fff8c5,stroke:#b8a000
   class gen generated
@@ -244,9 +245,9 @@ sequenceDiagram
 - **Interfaces:** the MCP server is an extra layer on top of REST, not a replacement. Programs use REST; agents use MCP.
 - **Safety:** the file tools exist only over stdio and only inside `CROSSWALK_FILES_DIR`. See `docs/MCP_EXAMPLES.md`.
 
-## 9. Planned: local Qwen RAG chatbot
+## 9. Local Qwen RAG chatbot
 
-**Status (2026-10-14):** the model and runtime are installed and tested (setup steps 1–6 below). The chat service, document index and "Ask" tab are **not built yet**. Everything in this section is the design those tests produced.
+**Status (2026-10-24): built.** The chat service (`agent_service/`), the document index (`rag/`), the Ask tab (`frontend/js/chat.js`), start/stop scripts and evals are in place; §9.11 has the eval results. Spec: [docs/specs/local-chatbot.md](docs/specs/local-chatbot.md).
 
 ### 9.1 Principle: retrieval for knowledge, tools for numbers
 - **Every number comes from the MCP tools,** which return exact API results. Vector search over 29.5M crosswalk rows would give approximate figures, so it's not used for data.
@@ -275,19 +276,16 @@ flowchart TB
     api["REST /api/v1"]
   end
 
-  ask <-.->|"POST /chat · SSE events"| svc
-  ask -.->|"UI actions"| mapui
-  mapui -.->|"map context"| ask
-  svc -.->|"chat completions"| llm
-  svc -.->|"search_docs"| idx
-  corpus -.->|"build_index.py"| idx
-  emb -.->|"vectors"| idx
-  svc -.->|"data tools"| mcp
+  ask <-->|"POST /chat · SSE events"| svc
+  ask -->|"map actions"| mapui
+  mapui -->|"map context"| ask
+  svc -->|"chat completions"| llm
+  svc -->|"search_docs"| idx
+  corpus -->|"build_index.py"| idx
+  emb -->|"vectors"| idx
+  svc -->|"data tools (stdio)"| mcp
   mcp --> api
   mapui --> api
-
-  classDef plannedNode stroke-dasharray: 5 5,fill:#f6f6f6,color:#555
-  class ask,svc,idx,corpus plannedNode
 ```
 
 The map and overlap list (`main.js`, `map.js`, `panel.js`) already exist. The chat only adds an "Ask" tab and an action dispatcher that calls their existing functions.
@@ -365,11 +363,11 @@ sequenceDiagram
 |---|---|---|
 | `text` | `{"delta": "…", "step": 1}` | appends streamed answer text |
 | `plan` | `{"step": 1}` | the text of that step came before tool calls ("To answer this, I need to…"): shows it dimmed and collapses it once the answer arrives |
-| `tool` | `{"name": "get_overlaps", "args": {…}, "status": "start", "done" or "error", "ms": 312, "step": 2}` | shows a collapsed "looked up …" line |
+| `tool` | `{"name": "get_overlaps", "args": {…}, "status": "preparing", "start", "done" or "error", "ms": 312, "step": 2}` | shows a collapsed "looked up …" line; `preparing` is sent as soon as the tool's name appears in the stream |
 | `action` | `{"tool": "show_overlaps", "args": {"target": "CensusTract"}, "step": 2}` | validates, then applies it to the map/list (or offers it as a button when map control is off) |
 | `citation` | `{"source": "ARCHITECTURE.md > 4. Map tile pipeline"}` | lists sources under the answer |
 | `error` | `{"code": "LLM_UNAVAILABLE", "detail": "…"}` | shows the problem, keeps the history |
-| `done` | `{"usage": {"prompt_tokens": …, "completion_tokens": …, "cached": …}, "steps": 2}`, or `{"error": "<code>"}` after an error | re-enables input |
+| `done` | `{"usage": {"prompt_tokens": …, "completion_tokens": …, "cached": …}, "steps": 2}`, plus `"out_of_scope": true` for the fixed refusal, or `{"error": "<code>"}` after an error | re-enables input; styles an out-of-scope reply |
 
 Every stream ends with exactly one `done`. Error codes: `LLM_UNAVAILABLE`, `TOOLS_UNAVAILABLE`, `STEP_LIMIT` (6 tool steps), `BUSY` (one turn at a time), `WARMING_UP`, `INTERNAL`. Also: `POST /chat/reset` clears the conversation, and `GET /health` reports the model, the tools and the warm-up (`ready`, `warming` or `degraded`). Bad requests get a 422 `problem+json` with code `INVALID_REQUEST`.
 
@@ -378,12 +376,14 @@ Measured: the model reads new prompt text at **~70–100 tokens/s**, but **reuse
 
 | Order | Part | Size | Changes |
 |---|---|---|---|
-| 1 | System rules + all tool definitions (data, `search_docs`, UI tools) | ~3,400 tokens | never, so it's cached |
+| 1 | System rules + all tool definitions, in a fixed order: data tools, `search_docs`, `out_of_scope`, map tools | ~4,800 tokens | never, so it's cached |
 | 2 | Conversation so far | grows | cached up to the previous turn |
 | 3 | Map context + the new question | ~100–200 tokens | every turn |
 | 4 | Tool results / doc passages (only if requested) | ~300–2,000 tokens | when tools are called |
 
-- **Warm-up:** at startup the service sends part 1 once, so no user waits ~47 s.
+- **Warm-up:** at startup the service sends part 1 once, so no user waits for it; `/health` says `ready` only afterwards.
+- **Exact prefixes only:** Qwen3.6 mixes linear-attention layers, so `mlx_lm.server` can't trim its cache and reuses a stored prompt only when it is an exact token prefix of the next one. Every request sends `chat_template_kwargs: {"preserve_thinking": true}`; without it the template drops the empty `<think></think>` block from earlier replies and turn 2 stopped matching turn 1 (first event 6.7 s → 2.1 s once fixed; guarded by `agent_service/tests/test_cache_prefix.py`).
+- **Small tool results:** results are compacted before the model reads them (exact counts and totals, top rows; see §9.3), so a big lookup doesn't add thousands of uncached tokens.
 - **Single user:** the server keeps a few recent prompts in its cache. That's right for one person running it locally; serving many users would need a different setup.
 
 ### 9.6 Tool calling with Qwen on `mlx_lm.server`
@@ -391,8 +391,10 @@ Tested with the real MCP tool definitions:
 - **The model's choices were right every time** (6/6 first calls had the right tool and arguments).
 - **The server didn't always convert them into structured `tool_calls`.** On a first reply it left them as text in Qwen's format 5 times out of 5, e.g. `<function=find_geography><parameter=query>60614</parameter>…`. Later replies came back structured.
 
+A third shape turned up later: a Python-style `<tool_code>out_of_scope()</tool_code>`. Its arguments are read with `ast.literal_eval`, never executed.
+
 So the chat service:
-1. **Uses `tool_calls` when present,** and otherwise **parses Qwen's text format** with a small fallback parser.
+1. **Uses `tool_calls` when present,** and otherwise **parses Qwen's text formats** with a small fallback parser. While a reply streams, anything that could become call markup is held back, so no fragment reaches the user, and a `preparing` tool step is sent as soon as the tool's name appears.
 2. **Types every argument from the tool's definition.** A field defined as text stays text, never becoming a number. Without this rule, ZIP `60614` became the number 60614 and the tool rejected it; `02139` would lose its zero entirely.
 3. **Tidies every call before running it,** e.g. turning `'["County"]'` (text) into `["County"]` (a list).
 4. **Sends tool errors back to the model,** which corrects itself. Verified: after a rejected call it retried with the right type. The loop is capped at 6 tool steps per turn.
@@ -426,7 +428,9 @@ The run took about 12–16 s, with every number taken from the tools.
 | Writing speed | 18–21 tokens/s (a 150-word answer ≈ 10 s) |
 | Reading new prompt text | ~70–100 tokens/s |
 | First token: opening cached / not cached | 0.3–0.6 s / 47 s for 3,400 tokens |
-| Embedding model | 1.6 GB peak; 25 passages in 0.9 s |
+| Embedding model | 1.6 GB peak; index of 224 passages built in ~17 s; a search ~90 ms |
+| Chat answers (evals, after warm-up) | median 13.1 s, p90 23.5 s; first visible step median 3.2 s, p90 4.6 s |
+| Startup | `scripts/start_all.sh` from cold: ~1 min, of which the warm-up is ~45–60 s |
 | Total while chatting | ~17 GB of 32 GB |
 
 ### 9.9 Decisions
@@ -441,23 +445,46 @@ The run took about 12–16 s, with every number taken from the tools.
 | Map control | Browser-side UI tools, validated, with an on/off toggle | The assistant can show what it means, safely |
 | Embeddings | Qwen3-Embedding-0.6B 8-bit via mlx-lm | No extra package; passes the retrieval test |
 | Vector store | DuckDB + cosine similarity | Small corpus; DuckDB is already in the stack |
-| Evals | ~30 cases: numbers vs API ground truth, ambiguity (01001), dropped zeros, sum vs mean, doc questions with citations, and UI actions (right `select_area` / `show_overlaps`) | Measure before trusting it |
+| Evals | 47 cases (`evals/cases.yaml`): numbers vs API ground truth resolved live, ambiguity, dropped zeros, sum vs mean, doc questions with citations, map actions, out-of-scope incl. injection, borderline in-scope | Measure before trusting it |
+| Scope | An `out_of_scope` tool; the service sends one fixed message and drops every other call in that reply | The refusal wording can't drift, and nothing runs for an off-topic question |
 
-### 9.10 Running the installed pieces
+### 9.10 Running it
 
 ```bash
-# Chat model server (keep running while chatting; ~15.5 GB memory)
-.venv-llm/bin/mlx_lm.server --model mlx-community/Qwen3.6-27B-4bit \
-  --host 127.0.0.1 --port 8080 --temp 0.2 --max-tokens 1024 \
-  --chat-template-args '{"enable_thinking": false}'
-
-# Stop it
-pkill -f mlx_lm.server
+scripts/start_all.sh        # API :8000, model server :8080 (~15.5 GB), chat service :8001; waits for warm-up
+scripts/stop_all.sh         # stops all three (by port)
+.venv-llm/bin/python -m rag.build_index                    # rebuild the document index after doc changes
+.venv-llm/bin/python -m pytest agent_service rag evals     # chat unit tests (no model needed)
+caffeinate -i .venv-llm/bin/python -m evals.run            # evals against the real model (~12 min)
 ```
+
+Logs go to `logs/`. The scripts can be re-run safely; the chat service's own MCP subprocess is stopped by parent PID, so other MCP clients are untouched.
 
 - **Software:** `.venv-llm/` holds mlx-lm 0.32.0, kept separate from the API's `.venv`.
 - **Models:** they live in the Hugging Face cache (`~/.cache/huggingface/hub`). `.venv-llm/bin/hf cache delete` removes them.
 - **Calling it from code:** see "Using the tools from a local model" in `docs/MCP_EXAMPLES.md`.
+
+### 9.11 Eval results (2026-10-24)
+`evals/` runs 47 cases against the real model, with expected numbers resolved live from the API; `evals/results.md` has the tuning log and `evals/reports/` the full reports.
+
+| Criterion | Target | Result |
+|---|---|---|
+| Numbers within 0.1 percentage point of the API | ≥ 95% | **12/12** |
+| Ambiguous codes: both meanings named | 100% | **4/4** |
+| Docs: a passage with the answer cited | ≥ 90% | **8/8** |
+| Expected map action with valid arguments | ≥ 95% | **7/7** |
+| Out of scope (incl. 2 injection attempts): exactly the fixed message, nothing run | 100% | **7/7** |
+| In-scope questions refused | 0 | **0 of 40** |
+| Typical full answer | median ≤ 25 s | **13.1 s** |
+| First visible step for a data question | within 3 s | **not met**: median 3.2 s, p90 4.6 s |
+
+The tuning round that got there:
+- the share of a big area in a small one is read from the small area's overlaps;
+- the service sends `show_result` itself after crosswalk/apportion;
+- greetings and Excel/CSV questions are in scope;
+- tool steps are shown as soon as the tool's name is streamed.
+
+The first-step target is missed because `mlx_lm.server` streams nothing while the model writes a tool call (~1 s to read the question, ~2 s to write the call). The options (a draft model for speculative decoding, or streaming the call text) are in `evals/results.md`. The Ask tab shows a typing indicator at once.
 
 ## 10. Key decisions
 

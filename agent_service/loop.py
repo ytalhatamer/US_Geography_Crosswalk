@@ -23,8 +23,10 @@ from typing import Protocol
 
 from mcp import Client, StdioServerParameters
 
-from agent_service.llm import Done, LLMClient, LLMUnavailable, TextDelta
-from agent_service.prompts import DATA_TOOLS, SYSTEM_PROMPT, map_context_block
+from agent_service.llm import Done, LLMClient, LLMUnavailable, TextDelta, ToolHint
+from agent_service.docs_tool import NAME as SEARCH_DOCS_NAME, SEARCH_DOCS
+from agent_service.prompts import (DATA_TOOLS, OUT_OF_SCOPE, OUT_OF_SCOPE_MESSAGE, OUT_OF_SCOPE_TOOL,
+                                   SYSTEM_PROMPT, map_context_block)
 from agent_service.results import compact
 from agent_service.toolcalls import ToolCallError, extract_tool_calls, strip_tool_markup
 from agent_service.ui_tools import MAX_ACTIONS, SENT, SUGGESTED, UI_TOOLS, check_action
@@ -38,7 +40,7 @@ MAX_HISTORY_CHARS = 24_000    # older turns are dropped past this (costs one cac
 
 @dataclass(frozen=True)
 class Event:
-    type: str                 # text | plan | tool | action | error | done
+    type: str                 # text | plan | tool | action | citation | error | done
     data: dict
 
 
@@ -114,12 +116,13 @@ def trim_history(history: list[dict], budget: int = MAX_HISTORY_CHARS) -> None:
 
 
 class Agent:
-    def __init__(self, llm: LLMClient, tools: ToolBackend, *, ui_tools: list[dict] = UI_TOOLS,
+    def __init__(self, llm: LLMClient, tools: ToolBackend, *, docs=None, ui_tools: list[dict] = UI_TOOLS,
                  max_steps: int = MAX_STEPS, max_tokens: int = 1024, temperature: float = 0.2):
-        self.llm, self.tools = llm, tools
+        self.llm, self.tools, self.docs = llm, tools, docs
         self.max_steps, self.max_tokens, self.temperature = max_steps, max_tokens, temperature
-        # Data tools, then map tools: a fixed order, so the opening stays byte-identical.
-        self.tool_defs = tools.tools + ui_tools
+        # Data tools, search_docs, out_of_scope, then map tools: a fixed order, so the opening stays
+        # byte-identical. search_docs is only offered when the document index is available.
+        self.tool_defs = tools.tools + ([SEARCH_DOCS] if docs else []) + [OUT_OF_SCOPE_TOOL] + ui_tools
         self.ui_names = {t["function"]["name"] for t in ui_tools}
         self.schemas = {t["function"]["name"]: t["function"]["parameters"] for t in self.tool_defs}
         self.opening = [{"role": "system", "content": SYSTEM_PROMPT}]
@@ -138,6 +141,7 @@ class Agent:
         turn = [{"role": "user", "content": map_context_block(map_context) + question}]
         usage = {"prompt_tokens": 0, "completion_tokens": 0, "cached": 0}
         step = actions = 0
+        result_shown = False
         while True:
             step += 1
             done, shown = None, False
@@ -147,6 +151,10 @@ class Agent:
                     if isinstance(event, TextDelta):
                         shown = True
                         yield Event("text", {"delta": event.text, "step": step})
+                    elif isinstance(event, ToolHint):
+                        # Show the step as soon as the name is known, not only once the call is complete.
+                        if event.name in self.schemas and event.name not in self.ui_names and event.name != OUT_OF_SCOPE:
+                            yield Event("tool", {"name": event.name, "args": {}, "status": "preparing", "step": step})
                     else:
                         done = event
             except LLMUnavailable as exc:
@@ -156,6 +164,16 @@ class Agent:
             calls, errors = extract_tool_calls(done.message, self.schemas)
             prose = strip_tool_markup(done.message.get("content"))
 
+            if any(c.name == OUT_OF_SCOPE for c in calls) or (not calls and prose == OUT_OF_SCOPE_MESSAGE):
+                # The fixed message, nothing else: every other call in this reply is dropped.
+                if shown:
+                    yield Event("plan", {"step": step})
+                yield Event("text", {"delta": OUT_OF_SCOPE_MESSAGE, "step": step})
+                turn.append({"role": "assistant", "content": OUT_OF_SCOPE_MESSAGE})
+                history.extend(turn)
+                trim_history(history)
+                yield Event("done", {"usage": usage, "steps": step - 1, "out_of_scope": True})
+                return
             if not calls and not errors:                     # the answer
                 turn.append({"role": "assistant", "content": prose})
                 history.extend(turn)
@@ -180,6 +198,9 @@ class Agent:
             for call in calls:
                 if call.name in self.ui_names:              # map tools run in the browser
                     problem = check_action(call.name, call.arguments)
+                    if call.name == "show_result" and result_shown and not problem:
+                        turn.append({"role": "tool", "tool_call_id": call.id, "content": SENT})   # already shown
+                        continue
                     if problem:
                         content = f"INVALID_ACTION: {problem}. Nothing changed on the map."
                     elif actions < MAX_ACTIONS:
@@ -189,6 +210,21 @@ class Agent:
                     else:
                         content = (f"TOO_MANY_ACTIONS: at most {MAX_ACTIONS} map actions per answer; "
                                    f"{call.name} was not sent.")
+                    turn.append({"role": "tool", "tool_call_id": call.id, "content": content})
+                    continue
+                if call.name == SEARCH_DOCS_NAME:              # answered by the document index
+                    yield Event("tool", {"name": call.name, "args": call.arguments, "status": "start", "step": step})
+                    started = time.perf_counter()
+                    try:
+                        content, cited = await self.docs.run(str(call.arguments.get("query", question)))
+                        ok = True
+                    except Exception as exc:                 # index or embedding model failure
+                        content, cited, ok = f"DOCS_UNAVAILABLE: the document search failed ({exc.__class__.__name__}).", [], False
+                    ms = round((time.perf_counter() - started) * 1000)
+                    yield Event("tool", {"name": call.name, "args": call.arguments,
+                                         "status": "done" if ok else "error", "ms": ms, "step": step})
+                    for source in cited:
+                        yield Event("citation", {"source": source})
                     turn.append({"role": "tool", "tool_call_id": call.id, "content": content})
                     continue
                 yield Event("tool", {"name": call.name, "args": call.arguments, "status": "start", "step": step})
@@ -201,10 +237,44 @@ class Agent:
                 ms = round((time.perf_counter() - started) * 1000)
                 yield Event("tool", {"name": call.name, "args": call.arguments,
                                      "status": "done" if ok else "error", "ms": ms, "step": step})
-                turn.append({"role": "tool", "tool_call_id": call.id,
-                             "content": compact(call.name, text) if ok else text})
+                content = compact(call.name, text) if ok else text
+                if ok and call.name in ("crosswalk", "apportion") and not result_shown and actions < MAX_ACTIONS:
+                    # The full result goes to the user as a table + map; the browser re-runs the query.
+                    query = auto_result_query(call.name, call.arguments)
+                    if query and not check_action("show_result", query):
+                        actions += 1
+                        result_shown = True
+                        yield Event("action", {"tool": "show_result", "args": query, "step": step})
+                        content = _with_map_note(content, map_control)
+                turn.append({"role": "tool", "tool_call_id": call.id, "content": content})
             for err in errors:
                 turn.append({"role": "tool", "tool_call_id": err.call_id, "content": f"{err.code}: {err.detail}"})
+
+
+def auto_result_query(tool: str, args: dict) -> dict | None:
+    """The show_result query for a crosswalk/apportion call (the same request, never the rows)."""
+    query = {"kind": tool, "source": args.get("source"), "target": args.get("target")}
+    if tool == "crosswalk":
+        query["ids"] = args.get("ids")
+    else:
+        query["values"] = args.get("values")
+        query["method"] = args.get("method", "sum")
+    if args.get("weight"):
+        query["weight"] = args["weight"]
+    return query
+
+
+def _with_map_note(content: str, map_control: bool) -> str:
+    note = ("The full result is already shown to the user as a table (with CSV download) and on the map; "
+            "give the totals and the top few rows, don't list every row." if map_control else
+            "Map control is off: the user sees a button to show the full result as a table and on the map. "
+            "Give the totals and the top few rows.")
+    try:
+        data = json.loads(content)
+        data["map"] = note
+        return json.dumps(data, separators=(",", ":"))
+    except (ValueError, TypeError):
+        return f"{content}\n{note}"
 
 
 def _add_usage(total: dict, usage: dict) -> None:

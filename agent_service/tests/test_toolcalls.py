@@ -119,3 +119,14 @@ def test_number_cannot_recover_a_lost_zero():
 
 def test_toolcall_is_hashable_value():
     assert ToolCall("a", "find_geography", {"query": "1"}).name == "find_geography"
+
+
+def test_python_style_tool_code_is_parsed_without_executing():
+    calls, errors = extract_tool_calls({"content": "<tool_code>\nout_of_scope()\n</tool_code>"}, {**SCHEMAS, "out_of_scope": {}})
+    assert [(c.name, c.arguments) for c in calls] == [("out_of_scope", {})] and errors == []
+    calls, _ = extract_tool_calls({"content": '<tool_code>find_geography(query="02139", limit=2)</tool_code>'}, SCHEMAS)
+    assert calls[0].arguments == {"query": "02139", "limit": 2}
+    # anything that isn't a plain call with literal values is ignored, never evaluated
+    calls, _ = extract_tool_calls({"content": "<tool_code>__import__('os').system('ls')</tool_code>"}, SCHEMAS)
+    assert calls == []
+    assert strip_tool_markup("Sure. <tool_code>out_of_scope()</tool_code>") == "Sure."

@@ -75,7 +75,7 @@ def test_crosswalk_keeps_the_largest_shares_and_the_true_total():
     assert out["total_rows"] == 1332 and out["more"] == 1322 and len(out["rows"]) == 10
     assert out["rows"][0]["afact"] == 0.199                       # largest share first
     assert out["not_found"]["count"] == 30 and len(out["not_found"]["first"]) == 20
-    assert out["note"] == NOTE and "call show_result with kind crosswalk" in out["map"]
+    assert out["note"] == NOTE and "map" not in out           # the service sends show_result itself
 
 
 def test_apportion_keeps_totals_and_caveats():
@@ -87,7 +87,6 @@ def test_apportion_keeps_totals_and_caveats():
     assert (out["total_in"], out["total_out"], out["unassigned_value"]) == (1500.0, 780.0, 720.0)
     assert out["total_results"] == 40 and out["more"] == 30 and out["results"][0]["value"] == 39.0
     assert out["zero_weight"]["count"] == 25
-    assert "call show_result with kind apportion" in out["map"]
 
 
 def test_small_results_pass_through():

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 
@@ -20,7 +21,8 @@ import httpx
 
 DEFAULT_URL = os.environ.get("CHAT_LLM_URL", "http://127.0.0.1:8080")
 DEFAULT_MODEL = os.environ.get("CHAT_LLM_MODEL", "mlx-community/Qwen3.6-27B-4bit")
-MARKERS = ("<function=", "<tool_call>")
+MARKERS = ("<function=", "<tool_call>", "<tool_code>")
+HINT = re.compile(r"<function=([\w.-]+)>|<tool_code>\s*([\w.-]+)\(")
 # Qwen3.6 mixes linear-attention layers, so mlx_lm.server can't trim its cache: it only reuses a
 # stored prompt that is an exact prefix of the next one. Each reply is generated after an empty
 # "<think>\n\n</think>" (thinking is off), but by default the chat template drops that block from
@@ -41,6 +43,12 @@ class LLMUnavailable(Exception):
 @dataclass(frozen=True)
 class TextDelta:
     text: str
+
+
+@dataclass(frozen=True)
+class ToolHint:
+    """The model has started a tool call and its name is known (before the call is complete)."""
+    name: str
 
 
 @dataclass(frozen=True)
@@ -125,7 +133,7 @@ class LLMClient:
         if temperature is not None:
             body["temperature"] = temperature
         guard, raw, slots = MarkupGuard(), [], []
-        finish, usage = None, {}
+        finish, usage, hinted = None, {}, False
         try:
             async with self.http.stream("POST", f"{self.base_url}/v1/chat/completions", json=body) as resp:
                 if resp.status_code >= 400:
@@ -143,6 +151,11 @@ class LLMClient:
                             shown = guard.feed(delta["content"])
                             if shown:
                                 yield TextDelta(shown)
+                            if guard.captured and not hinted:
+                                m = HINT.search("".join(raw))
+                                if m:
+                                    hinted = True
+                                    yield ToolHint(m[1] or m[2])
                         if delta.get("tool_calls"):
                             _merge_tool_calls(slots, delta["tool_calls"])
                         finish = choice.get("finish_reason") or finish

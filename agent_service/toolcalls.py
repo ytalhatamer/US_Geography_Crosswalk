@@ -1,9 +1,11 @@
 """Turn an assistant message from mlx_lm.server into clean, typed tool calls.
 
-Two shapes reach us (setup Steps 5/5b):
+Three shapes reach us:
   * structured OpenAI `tool_calls` (usually on later replies);
   * Qwen's own text format left in `content` (always seen on first replies), e.g.
     <function=find_geography><parameter=query>60614</parameter></function></tool_call>
+  * occasionally a Python-style call, seen 2026-10-24: <tool_code>out_of_scope()</tool_code>
+    (arguments are read with ast.literal_eval, never executed).
 
 Arguments are typed from each tool's JSON schema, so text fields stay text: a ZIP like
 60614 never becomes a number and 02139 never loses its zero. Problems come back as
@@ -11,13 +13,15 @@ ToolCallError values (sent to the model so it can correct itself), never as exce
 """
 from __future__ import annotations
 
+import ast
 import json
 import re
 from dataclasses import dataclass, field
 
 FUNCTION = re.compile(r"<function=([\w.-]+)>(.*?)</function>", re.S)
 PARAMETER = re.compile(r"<parameter=([\w.-]+)>(.*?)</parameter>", re.S)
-MARKUP = re.compile(r"<tool_call>|</tool_call>|<function=[\w.-]+>.*?</function>", re.S)
+TOOL_CODE = re.compile(r"<tool_code>\s*(.*?)\s*</tool_code>", re.S)
+MARKUP = re.compile(r"<tool_call>|</tool_call>|<function=[\w.-]+>.*?</function>|<tool_code>.*?(?:</tool_code>|$)", re.S)
 STRUCTURED_TYPES = {"array", "object", "integer", "number", "boolean"}
 
 
@@ -62,14 +66,31 @@ def strip_tool_markup(text: str | None) -> str:
     return MARKUP.sub("", text or "").strip()
 
 
+def _python_call(source: str) -> tuple[str, dict] | None:
+    """`name(key="value", n=3)` -> (name, {...}); anything else (or non-literal values) -> None."""
+    try:
+        node = ast.parse(source.strip(), mode="eval").body
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.args:
+            return node.func.id, {kw.arg: ast.literal_eval(kw.value) for kw in node.keywords if kw.arg}
+    except (SyntaxError, ValueError):
+        pass
+    return None
+
+
 def _raw_calls(message: dict) -> list[tuple[str, str, object]]:
-    """(id, name, raw arguments) from structured tool_calls, else from Qwen's text format."""
+    """(id, name, raw arguments) from structured tool_calls, else from the text formats."""
     structured = message.get("tool_calls") or []
     if structured:
         return [(c.get("id") or f"call-{i}", c["function"]["name"], c["function"].get("arguments") or {})
                 for i, c in enumerate(structured)]
-    return [(f"text-{i}", name, {k: v.strip() for k, v in PARAMETER.findall(body)})
-            for i, (name, body) in enumerate(FUNCTION.findall(message.get("content") or ""))]
+    content = message.get("content") or ""
+    calls = [(f"text-{i}", name, {k: v.strip() for k, v in PARAMETER.findall(body)})
+             for i, (name, body) in enumerate(FUNCTION.findall(content))]
+    for i, block in enumerate(TOOL_CODE.findall(content)):
+        parsed = _python_call(block)
+        if parsed:
+            calls.append((f"code-{i}", *parsed))
+    return calls
 
 
 def extract_tool_calls(message: dict, schemas: dict[str, dict]) -> tuple[list[ToolCall], list[ToolCallError]]:

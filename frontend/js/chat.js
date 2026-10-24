@@ -38,7 +38,10 @@ function answerHtml(answer) {
         : `<li class="${a.status ?? "running"}">${esc(describeAction(a))}${a.status === "applied" ? "" : "…"}</li>`).join("")}
     </ul>` : "";
   const citations = answer.citations.length
-    ? `<p class="sources">Sources: ${answer.citations.map(esc).join(" · ")}</p>` : "";
+    ? `<p class="sources">Sources: ${answer.citations.map((c) => {
+      const parts = c.split(" > ");
+      return `<span title="${esc(c)}">${esc(parts.length > 1 ? `${parts[0]} › ${parts.at(-1)}` : c)}</span>`;
+    }).join(" · ")}</p>` : "";
   const error = answer.error ? `<p class="error" role="alert">${esc(errorMessage(answer.error))}</p>` : "";
   const typing = answer.done || answer.error ? "" : `<p class="typing" aria-label="Answering">●●●</p>`;
   return blocks + actions + citations + error + typing;
@@ -130,6 +133,7 @@ export function initChat(root, { getContext = () => null, onAction = async () =>
       frame = 0;
       const pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
       el.innerHTML = answerHtml(answer);
+      el.classList.toggle("out-of-scope", answer.outOfScope);
       if (pinned) log.scrollTop = log.scrollHeight;
     };
     const schedule = () => { frame ||= requestAnimationFrame(render); };

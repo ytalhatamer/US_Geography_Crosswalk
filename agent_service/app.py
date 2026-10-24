@@ -25,6 +25,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from agent_service import events
+from agent_service.docs_tool import DocsTool
 from agent_service.llm import LLMClient, LLMUnavailable
 from agent_service.loop import Agent, Event, MCPTools
 
@@ -60,14 +61,27 @@ class ChatRequest(BaseModel):
         return v
 
 
+def load_docs():
+    """The document search, or None (with a warning) when the index hasn't been built."""
+    from rag.build_index import INDEX
+    if not INDEX.exists():
+        log.warning("no document index at %s; search_docs is off (build it: python -m rag.build_index)", INDEX)
+        return None
+    from rag.search import DocSearch
+    return DocsTool(DocSearch(INDEX))
+
+
 @asynccontextmanager
 async def default_agent():
     llm = LLMClient()
+    docs = await asyncio.to_thread(load_docs)          # loads the embedding model (~1.5 s)
     try:
         async with MCPTools() as tools:
-            yield Agent(llm, tools)
+            yield Agent(llm, tools, docs=docs)
     finally:
         await llm.aclose()
+        if docs is not None:
+            docs.search.close()
 
 
 @dataclass
@@ -175,6 +189,8 @@ def create_app(agent_factory=default_agent, *, warm_up: bool = True) -> FastAPI:
                 "tools": {"ok": tools_ok,
                           "names": [t["function"]["name"] for t in state.agent.tools.tools] if tools_ok else [],
                           "error": state.tools_error},
+                "docs": {"ok": bool(state.agent and state.agent.docs),
+                         "passages": state.agent.docs.search.size if state.agent and state.agent.docs else 0},
                 "warm_up": {k: state.warm[k] for k in ("done", "seconds", "error")},
                 "busy": state.lock.locked(), "history_messages": len(state.history)}
 

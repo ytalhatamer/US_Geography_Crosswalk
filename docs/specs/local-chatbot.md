@@ -1,6 +1,6 @@
 # Spec: Local chatbot for the crosswalk map
 
-Status: **DRAFT v2, open questions answered, awaiting approval** (2026-10-15). Design background: [ARCHITECTURE.md §9](../../ARCHITECTURE.md#9-planned-local-qwen-rag-chatbot).
+Status: **Implemented** (2026-10-24). All success criteria are met except two, recorded in [evals/results.md](../../evals/results.md): the first visible step for a data question takes a median 3.2 s (target 3 s), and document retrieval puts the answer first for 6 of 8 test questions (8 of 8 in the top 3; the plan aimed for 7 of 8 first). Approved 2026-10-15. Design background: [ARCHITECTURE.md §9](../../ARCHITECTURE.md#9-planned-local-qwen-rag-chatbot).
 
 ## Assumptions (correct any of these before the plan is written)
 1. **Single user, local only.**

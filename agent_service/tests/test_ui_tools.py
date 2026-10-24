@@ -18,7 +18,7 @@ def anyio_backend():
 async def run(*replies, tools=None, requests=None):
     tools = tools or FakeTools()
     llm = LLMClient("http://fake", transport=replay_transport(*replies, requests=requests))
-    events = [(e.type, e.data) async for e in Agent(llm, tools).run_turn([], "q")]
+    events = [(e.type, e.data) async for e in Agent(llm, tools).run_turn([], "q") if not (e.type == "tool" and e.data.get("status") == "preparing")]
     await llm.aclose()
     return events, tools
 
@@ -86,7 +86,7 @@ async def test_map_tools_follow_the_data_tools_in_every_request():
     seen = []
     await run(text_reply("Hi."), requests=seen)
     names = [t["function"]["name"] for t in seen[0]["tools"]]
-    assert set(names[-len(UI_TOOLS):]) == UI_TOOL_NAMES and len(names) == 5 + len(UI_TOOLS)
+    assert set(names[-len(UI_TOOLS):]) == UI_TOOL_NAMES and len(names) == 5 + 1 + len(UI_TOOLS)   # + out_of_scope
 
 
 @pytest.mark.parametrize(("name", "args", "problem"), [
@@ -157,3 +157,43 @@ async def test_show_result_carries_the_query_typed():
         '<parameter=method>sum</parameter></function>'), text_reply("Done."))
     assert events[0] == ("action", {"tool": "show_result", "args": APPORTION, "step": 1})
     assert tools.calls == []
+
+
+
+async def collect(*replies, map_control=True, requests=None):
+    llm = LLMClient("http://fake", transport=replay_transport(*replies, requests=requests))
+    events = [(e.type, e.data) async for e in Agent(llm, FakeTools()).run_turn([], "q", map_control=map_control)]
+    await llm.aclose()
+    return events
+
+
+async def test_crosswalk_and_apportion_results_are_shown_automatically():
+    seen = []
+    events = await collect(call_reply("apportion", source="ZCTA", target="County", values='{"36003": 1000}', method="sum"),
+                           text_reply("1,000 in Autauga."), requests=seen)
+    actions = [d for t, d in events if t == "action"]
+    assert actions == [{"tool": "show_result", "step": 1, "args": {"kind": "apportion", "source": "ZCTA", "target": "County",
+                                                                  "values": {"36003": 1000}, "method": "sum"}}]
+    assert "already shown to the user" in seen[1]["messages"][-1]["content"]
+
+
+async def test_a_second_show_result_from_the_model_is_not_duplicated():
+    events = await collect(call_reply("crosswalk", source="ZCTA", target="County", ids='["36003"]'),
+                           text_reply('<function=show_result><parameter=kind>crosswalk</parameter><parameter=source>ZCTA'
+                                      '</parameter><parameter=target>County</parameter><parameter=ids>["36003"]</parameter></function>'),
+                           text_reply("Done."))
+    assert sum(t == "action" for t, _ in events) == 1
+
+
+async def test_with_map_control_off_the_auto_result_is_a_suggestion():
+    seen = []
+    await collect(call_reply("crosswalk", source="ZCTA", target="County", ids='["36003"]'), text_reply("Done."),
+                  map_control=False, requests=seen)
+    assert "button" in seen[1]["messages"][-1]["content"]
+
+
+async def test_preparing_step_comes_first_for_data_tools_only():
+    events = await collect(call_reply("find_geography", query="60614"), text_reply("ok"))
+    assert events[0] == ("tool", {"name": "find_geography", "args": {}, "status": "preparing", "step": 1})
+    events = await collect(call_reply("set_layer", geo_type="County"), text_reply("ok"))
+    assert not any(d.get("status") == "preparing" for t, d in events if t == "tool")

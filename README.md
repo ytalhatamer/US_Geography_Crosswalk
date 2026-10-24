@@ -44,7 +44,7 @@ Next steps:
 ## Implementation
 
 **Docs:**
-- [ARCHITECTURE.md](ARCHITECTURE.md): system diagrams, data flow, schema, and the planned local chatbot.
+- [ARCHITECTURE.md](ARCHITECTURE.md): system diagrams, data flow, schema, and the local chatbot.
 - [docs/REST_EXAMPLES.md](docs/REST_EXAMPLES.md): every REST endpoint with curl, Python, pandas and JavaScript examples, caching and error codes.
 - [docs/MCP_EXAMPLES.md](docs/MCP_EXAMPLES.md): using the MCP server from Claude Code, Claude Desktop, Python, or the local Qwen model.
 
@@ -198,6 +198,26 @@ Also available:
 Examples for Claude Code, Claude Desktop, the MCP Inspector and Python (`examples/mcp_demo.py`) are in [docs/MCP_EXAMPLES.md](docs/MCP_EXAMPLES.md).
 
 **Example result:** rolling 1,185 Massachusetts and Alabama ZIPs (536 with dropped leading zeros) up to counties gives 82 counties and conserves the 12,028,070 total population exactly.
+
+### 6. Chat assistant (local)
+An **Ask** tab in the map app answers questions with a local model (Qwen3.6-27B, 4-bit, on MLX): numbers come
+from the crosswalk tools, explanations from the project docs, and it can drive the map and the overlap list.
+Nothing leaves this machine. Needs Apple Silicon with about 20 GB free memory and `.venv-llm`
+(see [docs/specs/local-chatbot.md](docs/specs/local-chatbot.md)).
+
+```bash
+scripts/start_all.sh     # API :8000, model server :8080, chat service :8001; waits until warmed up
+scripts/stop_all.sh      # stops all three
+```
+
+What it does:
+- answers data questions with exact numbers from the API, and asks when a code is ambiguous (County 01001 or ZCTA 01001);
+- explains concepts from the project docs, with sources listed under the answer;
+- shows results on the map and in the overlap list (a "Let the assistant control the map" toggle turns this into suggestions), with a Result table and CSV for answers about many areas;
+- answers anything outside the data, docs and app with one fixed out-of-scope message.
+
+Logs go to `logs/`. Evals: `caffeinate -i .venv-llm/bin/python -m evals.run` (47 cases, ~12 min; results in
+[evals/results.md](evals/results.md)). Design: [ARCHITECTURE.md §9](ARCHITECTURE.md).
 
 ### Tests
 ```bash

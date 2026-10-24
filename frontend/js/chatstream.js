@@ -33,7 +33,8 @@ export function createParser() {
   };
 }
 
-export const newAnswer = () => ({ blocks: [], actions: [], citations: [], error: null, done: false, usage: null });
+export const newAnswer = () => ({ blocks: [], actions: [], citations: [], error: null, done: false, usage: null,
+  outOfScope: false });
 
 /** Apply one event to the answer model (mutates and returns it). */
 export function applyEvent(answer, { type, data }) {
@@ -47,8 +48,12 @@ export function applyEvent(answer, { type, data }) {
   } else if (type === "tool") {
     let steps = last;
     if (steps?.type !== "steps") answer.blocks.push((steps = { type: "steps", items: [] }));
-    if (data.status === "start") {
-      steps.items.push({ name: data.name, args: data.args ?? {}, step: data.step, status: "running" });
+    const preparing = steps.items.find((it) => it.preparing && it.name === data.name && it.step === data.step);
+    if (data.status === "preparing") {
+      if (!preparing) steps.items.push({ name: data.name, args: {}, step: data.step, status: "running", preparing: true });
+    } else if (data.status === "start") {
+      if (preparing) Object.assign(preparing, { args: data.args ?? {}, preparing: false });
+      else steps.items.push({ name: data.name, args: data.args ?? {}, step: data.step, status: "running" });
     } else {
       const item = [...steps.items].reverse()
         .find((it) => it.name === data.name && it.step === data.step && it.status === "running");
@@ -63,6 +68,9 @@ export function applyEvent(answer, { type, data }) {
   } else if (type === "done") {
     answer.done = true;
     answer.usage = data.usage ?? null;
+    for (const b of answer.blocks) if (b.type === "steps") b.items = b.items.filter((it) => !it.preparing);
+    answer.blocks = answer.blocks.filter((b) => b.type !== "steps" || b.items.length);
+    answer.outOfScope = Boolean(data.out_of_scope);
   }
   return answer;
 }
@@ -83,6 +91,8 @@ export function describeTool(name, a = {}) {
         ` (${a.method ?? "sum"})`;
     case "list_geographies":
       return "Checked the available geographies";
+    case "search_docs":
+      return `Searched the docs for “${a.query}”`;
     default:
       return `Used ${name}`;
   }

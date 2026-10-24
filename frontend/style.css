@@ -186,3 +186,6 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 .result .caveat { margin: .3rem 0 0; padding: .3rem .5rem; background: var(--warn-bg); border-radius: 6px; font-size: .82rem; }
 .result .section-tools > span { display: flex; gap: .6rem; align-items: center; }
 .result .show { margin-top: .4rem; }
+
+/* ---- out-of-scope reply (T13) ---- */
+.msg.assistant.out-of-scope { color: var(--muted); border-left: 3px solid var(--line); padding-left: .6rem; font-style: italic; }

@@ -137,3 +137,9 @@ async def test_server_error_is_llm_unavailable_with_detail():
 async def test_plain_text_reply_builder():
     shown, done = await run(text_reply("Hello", " there"))
     assert shown == "Hello there" and done.finish_reason == "stop" and "tool_calls" not in done.message
+
+
+def test_guard_holds_tool_code_markup():
+    guard = MarkupGuard()
+    text = "<tool_code>\nout_of_scope()\n</tool_code>"
+    assert "".join(guard.feed(ch) for ch in text) + guard.finish() == "" and guard.captured

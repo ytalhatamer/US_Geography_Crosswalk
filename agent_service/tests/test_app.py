@@ -72,7 +72,7 @@ def parse(body: str) -> list[tuple[str, dict]]:
 async def ask(client, message, map_context=None):
     resp = await client.post("/chat", json={"message": message, "map_context": map_context})
     assert resp.status_code == 200 and resp.headers["content-type"].startswith("text/event-stream")
-    return parse(resp.text)
+    return [(t, d) for t, d in parse(resp.text) if not (t == "tool" and d.get("status") == "preparing")]
 
 
 WHICH_COUNTIES = next(s["chunks"] for s in STREAMS if s["question"].startswith("Which counties"))

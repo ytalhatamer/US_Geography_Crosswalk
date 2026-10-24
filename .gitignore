@@ -220,3 +220,6 @@ frontend/tools/.cache/
 
 # Local LLM runtime (MLX) - see ARCHITECTURE.md section 9
 .venv-llm/
+
+# Service logs (scripts/start_all.sh)
+logs/

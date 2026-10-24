@@ -164,7 +164,7 @@ Plan: [plan.md](plan.md) · Spec: [../docs/specs/local-chatbot.md](../docs/specs
   - **Files:** `rag/__init__.py`, `rag/build_index.py`, `rag/search.py`, `rag/tests/test_rag.py`, `.gitignore`
   - **Depends on:** T1
 
-- [ ] **T12 `search_docs` tool, citations, relevance floor** (S)
+- [x] **T12 `search_docs` tool, citations, relevance floor** (S). Done 2026-10-24: `docs_tool.py` (floor 0.55 from measured gap: in-scope 0.62–0.83, off-topic 0.27–0.50); citation events + sources line; 4 tests. Live: story 3 answered from the docs with 3 citations
   - **Acceptance:**
     - the loop offers `search_docs`, and its results come back to the model with headings;
     - the service sends `citation` events and the Ask tab lists the sources;
@@ -173,7 +173,7 @@ Plan: [plan.md](plan.md) · Spec: [../docs/specs/local-chatbot.md](../docs/specs
   - **Files:** `agent_service/loop.py`, `agent_service/tests/test_loop.py`, `frontend/js/chat.js`
   - **Depends on:** T6, T7, T11
 
-- [ ] **T13 Out-of-scope guardrail** (S)
+- [x] **T13 Out-of-scope guardrail** (S). Done 2026-10-24: `out_of_scope` tool → exactly the fixed message, other calls dropped, `done.out_of_scope`; styled in the Ask tab; 6 tests. Live: weather, injection, poem → fixed message; "How many people live in ZIP 60614?" → 73,173 (= API). Fixed on the way: a third Qwen call format (`<tool_code>out_of_scope()</tool_code>`) leaked as text; now parsed (literal-only) and guarded
   - **Acceptance:**
     - an `out_of_scope` tool;
     - the service sends exactly the fixed message plus `done {out_of_scope: true}`, ends the turn, and drops every other call in that reply, both data and UI;
@@ -185,14 +185,14 @@ Plan: [plan.md](plan.md) · Spec: [../docs/specs/local-chatbot.md](../docs/specs
   - **Files:** `agent_service/loop.py`, `agent_service/prompts.py`, `agent_service/tests/test_scope.py`, `frontend/js/chat.js`
   - **Depends on:** T6, T7
 
-### ☐ Checkpoint C
+### ☑ Checkpoint C (checked live 2026-10-24: stories 3, 4, 7 + injection)
 - **In Chrome:** stories 3, 4 and 7, and the injection attempt handled.
 - **Tests:** all suites pass.
 - **Then:** review, and commit on approval.
 
 ## Phase 4: Operations and quality
 
-- [ ] **T14 Start/stop scripts** (S)
+- [x] **T14 Start/stop scripts** (S). Done 2026-10-24: cold start → ready in 58 s (warm-up 45 s); re-run 0.06 s (all "already running"); stop → ports free, chat's MCP child stopped by parent PID, Claude Code's MCP server untouched; builds the doc index if missing; `logs/` ignored; README section
   - **Acceptance:**
     - `scripts/start_all.sh` starts the API, the model server and the chat service in order, waiting on each health check (including the warm-up), and is safe to re-run;
     - `scripts/stop_all.sh` stops all three, with no orphaned processes;
@@ -201,7 +201,7 @@ Plan: [plan.md](plan.md) · Spec: [../docs/specs/local-chatbot.md](../docs/specs
   - **Files:** `scripts/start_all.sh`, `scripts/stop_all.sh`, `.gitignore`, `README.md`
   - **Depends on:** T6
 
-- [ ] **T15 Evals** (M)
+- [x] **T15 Evals** (M). Done 2026-10-24: 47 cases (numbers resolved live from the API), pure scorer with 8 tests, runner writes evals/reports/; run under `caffeinate -i` (idle sleep paused the first attempt)
   - **Acceptance:**
     - `evals/cases.yaml` has about 40 cases: data (expected numbers **computed live from the API**, not hard-coded), ambiguity, dropped zeros, sum vs mean, doc questions with an expected source, expected UI actions, out-of-scope including injection, and borderline in-scope;
     - `evals/run.py` scores each criterion and prints a report with latency.
@@ -209,14 +209,14 @@ Plan: [plan.md](plan.md) · Spec: [../docs/specs/local-chatbot.md](../docs/specs
   - **Files:** `evals/__init__.py`, `evals/cases.yaml`, `evals/run.py`, `evals/tests/test_scoring.py`
   - **Depends on:** T6, T8, T12, T13
 
-- [ ] **T16 Prompt tuning to the targets** (M, iterative)
+- [x] **T16 Prompt tuning to the targets** (M, iterative). Done 2026-10-24 in 1 round: all accuracy, scope and action targets met (47/47 cases), median answer 13.1 s. **Not met: first event ≤ 3 s** (median 3.2 s, p90 4.6 s): mlx_lm.server streams nothing while a tool call is written; options logged in evals/results.md
   - **Acceptance:** spec targets met: ≥ 95% numbers, 100% ambiguity, ≥ 90% citations, ≥ 95% actions, 100% out-of-scope, 0 false refusals, ≤ 3 s first event, ≤ 25 s typical answer.
   - **Rules:** at most 5 tuning rounds, each logged in `evals/results.md` (change → scores). If the targets still miss, stop and report options rather than lowering the bar.
   - **Verify:** the final eval report meets every target.
   - **Files:** `agent_service/prompts.py`, `agent_service/ui_tools.py` (descriptions), `evals/results.md`
   - **Depends on:** T15
 
-- [ ] **T17 Docs and full end-to-end run** (S)
+- [ ] **T17 Docs and full end-to-end run** (S). Docs done 2026-10-24 (ARCHITECTURE §9 built + §9.11, README chat section, spec Implemented); stories 1–7 were each checked in Chrome during T7–T13; a single fresh end-to-end pass at phone width is still to do
   - **Acceptance:**
     - ARCHITECTURE §9 changes from "planned" to "built", with the final numbers;
     - the README gets a "Chat" section;

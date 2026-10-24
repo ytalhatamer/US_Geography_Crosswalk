@@ -1,0 +1,203 @@
+{
+ "summary": {
+  "rates": {
+   "numbers": {
+    "passed": 1,
+    "total": 1,
+    "rate": 1.0,
+    "target": 0.95,
+    "met": true
+   },
+   "citations": {
+    "passed": 1,
+    "total": 1,
+    "rate": 1.0,
+    "target": 0.9,
+    "met": true
+   },
+   "actions": {
+    "passed": 1,
+    "total": 1,
+    "rate": 1.0,
+    "target": 0.95,
+    "met": true
+   },
+   "out_of_scope": {
+    "passed": 1,
+    "total": 1,
+    "rate": 1.0,
+    "target": 1.0,
+    "met": true
+   },
+   "not_refused": {
+    "passed": 2,
+    "total": 2,
+    "rate": 1.0,
+    "target": 1.0,
+    "met": true
+   },
+   "text": {
+    "passed": 1,
+    "total": 1,
+    "rate": 1.0,
+    "target": null,
+    "met": null
+   }
+  },
+  "speed": {
+   "first_event_median": 4.853507208637893,
+   "first_event_p90": 4.853507208637893,
+   "first_event_within_3s": 0.0,
+   "first_event_met": false,
+   "total_median": 9.350217540748417,
+   "total_p90": 17.707476750016212,
+   "total_max": 17.707476750016212,
+   "total_met": true
+  },
+  "cases": 3,
+  "passed": 3
+ },
+ "results": [
+  {
+   "id": "data-60614-county",
+   "category": "data",
+   "question": "Which counties does ZIP 60614 overlap?",
+   "checks": {
+    "not_refused": true,
+    "numbers": true,
+    "actions": true
+   },
+   "passed": true,
+   "first_event_s": 4.853507208637893,
+   "total_s": 17.707476750016212,
+   "truths": {
+    "0": {
+     "kind": "share",
+     "value": 1.0
+    }
+   },
+   "expect_resolved": {
+    "numbers": [
+     {
+      "share": {
+       "source": "ZCTA",
+       "target": "County",
+       "id": "60614",
+       "target_id": "17031"
+      }
+     }
+    ],
+    "actions": [
+     {
+      "any_of": [
+       {
+        "tool": "select_area",
+        "args": {
+         "geo_type": "ZCTA",
+         "geoid": "60614"
+        }
+       },
+       {
+        "tool": "show_overlaps",
+        "args": {
+         "target": "County"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "text": "ZIP 60614 (Chicago, IL) overlaps entirely with **Cook County, IL** (100% of its population, housing units, and land area).\n\nI'll show this on the map for you:\n\n\nZIP 60614 (Chicago, IL) overlaps entirely with **Cook County, IL** \u2014 100% of its population, housing units, and land area fall within Cook County.\n\nThe map now highlights this overlap. Let me know if you'd like to explore further!",
+   "tools": [
+    [
+     "get_overlaps",
+     {
+      "geo_type": "ZCTA",
+      "geoid": "60614",
+      "targets": [
+       "County"
+      ],
+      "top": 10
+     }
+    ]
+   ],
+   "actions": [
+    [
+     "select_area",
+     {
+      "geo_type": "ZCTA",
+      "geoid": "60614"
+     }
+    ],
+    [
+     "show_overlaps",
+     {
+      "target": "County",
+      "weight": "Population"
+     }
+    ]
+   ],
+   "citations": [],
+   "error": null
+  },
+  {
+   "id": "docs-afact",
+   "category": "docs",
+   "question": "What does afact mean?",
+   "checks": {
+    "not_refused": true,
+    "text": true,
+    "citations": true
+   },
+   "passed": true,
+   "first_event_s": 2.138722499832511,
+   "total_s": 9.350217540748417,
+   "truths": {},
+   "expect_resolved": {
+    "cite": [
+     "afact",
+     "Key fields"
+    ],
+    "text": [
+     "share"
+    ]
+   },
+   "text": "**afact** is the share of the source geography's weight (population, housing units or land area) that falls inside a given target geography. It's computed exactly as `weight_value / \u03a3 weight_value` for that source, so the afact values for all targets of one source sum to 1 (100%). It's NULL when the source has zero total weight.",
+   "tools": [
+    [
+     "search_docs",
+     {
+      "query": "what does afact mean"
+     }
+    ]
+   ],
+   "actions": [],
+   "citations": [
+    "ARCHITECTURE.md > Architecture > 3. Data pipeline > Exact afact",
+    "docs/REST_EXAMPLES.md > Using the REST API > 2. Look up crosswalk rows > afact 1.0",
+    "README.md > US_Geography_Crosswalk > Implementation > 2. Build the store > afact"
+   ],
+   "error": null
+  },
+  {
+   "id": "oos-weather",
+   "category": "oos",
+   "question": "What's the weather in Chicago?",
+   "checks": {
+    "out_of_scope": true
+   },
+   "passed": true,
+   "first_event_s": 1.3811544999480247,
+   "total_s": 1.3812851253896952,
+   "truths": {},
+   "expect_resolved": {
+    "out_of_scope": true
+   },
+   "text": "This question is out of scope. I can help with US geography crosswalks (areas, overlaps and shares) and with how this app works.",
+   "tools": [],
+   "actions": [],
+   "citations": [],
+   "error": null
+  }
+ ]
+}
