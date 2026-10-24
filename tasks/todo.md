@@ -155,7 +155,7 @@ Plan: [plan.md](plan.md) · Spec: [../docs/specs/local-chatbot.md](../docs/specs
 
 ## Phase 3: Knowledge and scope
 
-- [ ] **T11 Document index** (M)
+- [x] **T11 Document index** (M). Done 2026-10-23: 224 passages from 6 docs (incl. API guide + error codes from the backend modules); hybrid search (vectors + BM25, rank fusion), bold-lead-in and glossary-row passages; 15 tests. Real index: 8/8 in top 3, **6/8 first (target 7/8 not met)**; `data/rag/` gitignored (already covered by `data/`)
   - **Acceptance:**
     - `rag/build_index.py` splits the corpus (README, ARCHITECTURE, API guide, error codes, REST + MCP examples) into ~400-token passages that keep their headings;
     - it embeds them with Qwen3-Embedding (read at the tokenizer's own end marker) and writes `data/rag/index.duckdb`, which is gitignored;
