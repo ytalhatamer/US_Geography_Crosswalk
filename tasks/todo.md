@@ -138,7 +138,7 @@ Plan: [plan.md](plan.md) · Spec: [../docs/specs/local-chatbot.md](../docs/specs
   - **Files:** `frontend/js/chat.js`, `frontend/js/panel.js`, `frontend/style.css`
   - **Depends on:** T9
 
-- [ ] **T10b Results for many areas: `show_result`** (M, added 2026-10-19)
+- [x] **T10b Results for many areas: `show_result`** (M, added 2026-10-19). Done 2026-10-20: 9th map tool, checked in the service and the browser; browser re-runs the query (POST /crosswalk or /apportion) and shows a Result section with totals, all rows, CSV, map shading; 12 service tests (137), 5 node tests (28). Chrome: story 5 → 1,500 in Autauga, shaded. Prompt fixed on the way: 8 ZIPs went from 16 single lookups (96–103 s) to one crosswalk + show_result (38 s); §9.3/9.4 updated
   - **Acceptance:**
     - a `show_result` UI tool carries a query (crosswalk or apportion: source, target, ids, weight, method, values), never the data;
     - the browser validates it (tokens, GEOID digits, at most 500 ids) and runs it against the API itself;

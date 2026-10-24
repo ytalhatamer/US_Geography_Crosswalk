@@ -10,7 +10,7 @@ const areas = (token, n) => `${n} ${label(token)} area${n === 1 ? "" : "s"}`;
 /** Every action needs a known geography; these also need map boundaries. */
 const GEO_ARGS = {
   select_area: ["geo_type"], set_layer: ["geo_type"], show_overlaps: ["target"], focus_list: ["target"],
-  highlight: ["geo_type"], fit_map: ["geo_type"], set_view: [], clear_selection: [],
+  highlight: ["geo_type"], fit_map: ["geo_type"], set_view: [], clear_selection: [], show_result: [],
 };
 const NEEDS_BOUNDARIES = new Set(["select_area", "set_layer", "show_overlaps", "highlight", "fit_map"]);
 
@@ -20,10 +20,37 @@ function geoidProblem(token, geoid) {
     ? null : `${JSON.stringify(geoid)} is not a ${digits}-digit ${label(token)} GEOID`;
 }
 
+/** show_result: a crosswalk (ids) or apportion (values) query the browser will run. */
+function resultProblem({ kind, source, target, ids, values, method }) {
+  if (kind !== "crosswalk" && kind !== "apportion") return "kind must be crosswalk or apportion";
+  for (const token of [source, target]) if (!GEO[token]) return `unknown geography ${JSON.stringify(token)}`;
+  if (source === target) return "source and target must differ";
+  let keys;
+  if (kind === "crosswalk") {
+    if (!Array.isArray(ids) || !ids.length || ids.length > MAX_IDS) return `crosswalk needs 1 to ${MAX_IDS} ids`;
+    keys = ids;
+  } else {
+    if (!values || typeof values !== "object" || Array.isArray(values)) return "apportion needs values";
+    keys = Object.keys(values);
+    if (!keys.length || keys.length > MAX_IDS) return `apportion needs 1 to ${MAX_IDS} values`;
+    if (Object.values(values).some((v) => typeof v !== "number" || !Number.isFinite(v))) return "every value must be a number";
+  }
+  for (const id of keys) {
+    const problem = geoidProblem(source, id);
+    if (problem) return problem;
+  }
+  if (method !== undefined && method !== "sum" && method !== "mean") return "method must be sum or mean";
+  return null;
+}
+
 /** {ok: true} or {ok: false, reason}. */
 export function validateAction({ tool, args } = {}) {
   if (!(tool in GEO_ARGS)) return { ok: false, reason: `unknown map action ${JSON.stringify(tool)}` };
   args ??= {};
+  if (tool === "show_result") {
+    const problem = resultProblem(args);
+    if (problem) return { ok: false, reason: problem };
+  }
   for (const key of GEO_ARGS[tool]) {
     const token = args[key];
     if (!GEO[token]) return { ok: false, reason: `unknown geography ${JSON.stringify(token)}` };
@@ -82,6 +109,8 @@ function pastTense({ tool, args = {} }) {
     case "highlight": return `Highlighted ${areas(args.geo_type, args.geoids?.length ?? 0)}`;
     case "fit_map": return `Zoomed to ${areas(args.geo_type, args.geoids?.length ?? 0)}`;
     case "clear_selection": return "Cleared the selection";
+    case "show_result": return `Showed the result: ${args.kind === "apportion" ? Object.keys(args.values ?? {}).length
+      : args.ids?.length ?? 0} ${label(args.source)} → ${label(args.target)}`;
     default: return `Map action ${tool}`;
   }
 }

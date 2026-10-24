@@ -59,6 +59,9 @@ def _crosswalk(result: dict) -> tuple[dict, bool]:
         rows = sorted(rows, key=lambda r: -(r.get("afact") or 0))[:TOP_TABLE]
     result.update(rows=[_round(r) for r in rows], total_rows=total, more=total - len(rows),
                   not_found=_ids(result.get("not_found", [])))
+    if total:
+        result["map"] = ("Show the full result: call show_result with kind crosswalk and the same source, "
+                         "target and ids.")
     return result, result["more"] > 0
 
 
@@ -69,6 +72,9 @@ def _apportion(result: dict) -> tuple[dict, bool]:
         rows = sorted(rows, key=lambda r: -(r.get("value") or 0))[:TOP_TABLE]
     result.update(results=rows, total_results=total, more=total - len(rows),
                   not_found=_ids(result.get("not_found", [])), zero_weight=_ids(result.get("zero_weight", [])))
+    if total:
+        result["map"] = ("Show the full result: call show_result with kind apportion and the same source, "
+                         "target, values and method.")
     return result, result["more"] > 0
 
 

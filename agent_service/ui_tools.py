@@ -12,6 +12,7 @@ GEOID_LENGTHS = {"CensusBlockGroup": 12, "CensusTract": 11, "ZCTA": 5, "County":
                  "PUMA": 7, "CBSA": 5, "CD119": 4, "CD120": 4}
 WEIGHTS = ("Population", "HousingUnits", "LandArea")
 MAX_ACTIONS = 5
+MAX_RESULT_IDS = 500     # per show_result query (the browser re-runs it against the API)
 SENT = '{"status":"sent"}'
 # With "Let the assistant control the map" off, actions become buttons the user may click.
 SUGGESTED = ('{"status":"suggested","note":"Map control is off: the user sees a button to apply this. '
@@ -51,6 +52,16 @@ UI_TOOLS = [
     _tool("fit_map", "Map: zoom to a set of areas.",
           {"geo_type": GEO, "geoids": {"type": "array", "items": GEOID, "maxItems": 500}}, ["geo_type", "geoids"]),
     _tool("clear_selection", "Map: clear the selection and the drawn overlaps.", {}, []),
+    _tool("show_result", "Map: show a crosswalk or apportion result for many areas as a full table (with a CSV "
+          "download) and shade the target areas on the map. Pass the same query you ran, never the result "
+          "rows: kind crosswalk with ids, or kind apportion with values and method. The browser runs it.",
+          {"kind": {"type": "string", "enum": ["crosswalk", "apportion"]}, "source": GEO, "target": GEO,
+           "ids": {"type": "array", "items": GEOID, "maxItems": MAX_RESULT_IDS},
+           "values": {"type": "object", "additionalProperties": {"type": "number"},
+                      "description": "Source GEOID -> value (apportion)"},
+           "weight": {"type": "string", "enum": list(WEIGHTS)},
+           "method": {"type": "string", "enum": ["sum", "mean"]}},
+          ["kind", "source", "target"]),
 ]
 UI_TOOL_NAMES = frozenset(t["function"]["name"] for t in UI_TOOLS)
 
@@ -60,10 +71,49 @@ GEO_ARGS = {"select_area": "geo_type", "set_layer": "geo_type", "show_overlaps":
 DRAWS = {"select_area", "set_layer", "show_overlaps", "highlight", "fit_map"}
 
 
+def _geoid_problem(token: str, geoid) -> str | None:
+    if isinstance(geoid, str) and geoid.isdigit() and len(geoid) == GEOID_LENGTHS[token]:
+        return None
+    return (f"{geoid!r} is not a {GEOID_LENGTHS[token]}-digit {token} GEOID; "
+            "use a GEOID from a tool result, with its leading zeros")
+
+
+def _check_result(args: dict) -> str | None:
+    kind, source, target = args.get("kind"), args.get("source"), args.get("target")
+    if kind not in ("crosswalk", "apportion"):
+        return "kind must be crosswalk or apportion"
+    for token in (source, target):
+        if token not in GEOID_LENGTHS:
+            return f"unknown geography {token!r}; use one of {', '.join(GEOID_LENGTHS)}"
+    if source == target:
+        return "source and target must differ"
+    if kind == "crosswalk":
+        ids = args.get("ids")
+        if not isinstance(ids, list) or not 1 <= len(ids) <= MAX_RESULT_IDS:
+            return f"crosswalk needs ids: a list of 1 to {MAX_RESULT_IDS} source GEOIDs"
+    else:
+        values = args.get("values")
+        if not isinstance(values, dict) or not 1 <= len(values) <= MAX_RESULT_IDS:
+            return f"apportion needs values: 1 to {MAX_RESULT_IDS} source GEOIDs with a number each"
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in values.values()):
+            return "every value must be a number"
+        ids = list(values)
+    for geoid in ids:
+        if problem := _geoid_problem(source, geoid):
+            return problem
+    if args.get("weight") not in (None, *WEIGHTS):
+        return f"unknown weight {args['weight']!r}"
+    if args.get("method") not in (None, "sum", "mean"):
+        return "method must be sum or mean"
+    return None
+
+
 def check_action(name: str, args: dict) -> str | None:
     """Why the browser would refuse this action (the same rules as frontend/js/actions.js), or None.
 
     Checked here too so the model hears about it and doesn't tell the user it worked."""
+    if name == "show_result":
+        return _check_result(args)
     token = args.get(GEO_ARGS[name]) if name in GEO_ARGS else None
     if name in GEO_ARGS:
         if token not in GEOID_LENGTHS:
@@ -74,9 +124,8 @@ def check_action(name: str, args: dict) -> str | None:
     if name in ("highlight", "fit_map") and (not isinstance(ids, list) or not 1 <= len(ids) <= 500):
         return "geoids must be a list of 1 to 500 GEOIDs"
     for geoid in ids:
-        if not (isinstance(geoid, str) and geoid.isdigit() and len(geoid) == GEOID_LENGTHS[token]):
-            return (f"{geoid!r} is not a {GEOID_LENGTHS[token]}-digit {token} GEOID; "
-                    "use a GEOID from a tool result, with its leading zeros")
+        if problem := _geoid_problem(token, geoid):
+            return problem
     if args.get("weight") not in (None, *WEIGHTS):
         return f"unknown weight {args['weight']!r}"
     if args.get("mode") not in (None, "afact", "reverse"):

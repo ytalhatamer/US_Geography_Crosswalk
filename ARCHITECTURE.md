@@ -322,12 +322,17 @@ The assistant can **read** what you're looking at and **drive** the map and the 
 | `highlight` | `geo_type, geoids, label?` | Temporarily outline any set of areas, e.g. an apportion result | `CrosswalkMap.showOverlay()` |
 | `fit_map` | `geo_type, geoids` | Zoom to these areas | `CrosswalkMap.fitTo()` |
 | `clear_selection` | — | Back to the empty map | `clearSelection()` |
+| `show_result` | `kind` (`crosswalk` or `apportion`), `source, target`, `ids` or `values`, `weight?, method?` | The browser **re-runs the query** against the API and shows a Result section (totals, every row, CSV download) above the overlap list, shading the target areas | `POST /crosswalk`, `POST /apportion`, `results.js` |
+
+Every overlap-list section and the Result section also have **Download CSV**, built in the browser from rows it already holds (the API's export endpoint returns whole tables only). GEOIDs are quoted so leading zeros survive.
 
 **Safety rules for UI tools:**
-- **Validated in the browser** before anything runs: the geography must be one of the 12 tokens, and each GEOID must have that type's digit count. Anything else is ignored and reported back.
+- **Checked twice, with the same rules:** in the service (`ui_tools.check_action`) and again in the browser (`actions.js`) before anything runs. The geography must be one of the 12 tokens and drawable when it is drawn (CD120 has no boundaries), each GEOID must have that type's digit count, and a `show_result` query has at most 500 ids or values. A failed check in the service is never sent; the model gets `INVALID_ACTION: <reason>`, so it tells the user instead of claiming success. Anything the browser still refuses (e.g. nothing selected) is shown as "skipped" with the reason.
 - **At most 5 actions per turn.**
-- **A toggle, "Let the assistant control the map", on by default.** Turned off, actions are shown as suggestions you click.
-- **The model gets `{"status": "sent"}` back.** It doesn't wait for the browser, which keeps the agent loop simple.
+- **A toggle, "Let the assistant control the map", on by default and remembered per browser.** Turned off, actions are shown as suggestion buttons, and the request carries `map_control: false`, so the model gets `{"status": "suggested"}` and says "click to show" rather than "the map now shows".
+- **Otherwise the model gets `{"status": "sent"}` back.** It doesn't wait for the browser, which keeps the agent loop simple.
+
+**Big results never pass through the model.** Tool results are compacted before the model reads them (`results.py`): exact counts and totals plus the top rows (Cook County → census tracts: 33,100 → 1,790 characters), never a cut-off JSON. The result names the map step (`show_overlaps` or `show_result`), and the browser fetches the full data from the API itself.
 
 ```mermaid
 sequenceDiagram
@@ -361,7 +366,7 @@ sequenceDiagram
 | `text` | `{"delta": "…", "step": 1}` | appends streamed answer text |
 | `plan` | `{"step": 1}` | the text of that step came before tool calls ("To answer this, I need to…"): shows it dimmed and collapses it once the answer arrives |
 | `tool` | `{"name": "get_overlaps", "args": {…}, "status": "start", "done" or "error", "ms": 312, "step": 2}` | shows a collapsed "looked up …" line |
-| `action` | `{"tool": "show_overlaps", "args": {"target": "CensusTract"}}` | validates, then applies it to the map/list |
+| `action` | `{"tool": "show_overlaps", "args": {"target": "CensusTract"}, "step": 2}` | validates, then applies it to the map/list (or offers it as a button when map control is off) |
 | `citation` | `{"source": "ARCHITECTURE.md > 4. Map tile pipeline"}` | lists sources under the answer |
 | `error` | `{"code": "LLM_UNAVAILABLE", "detail": "…"}` | shows the problem, keeps the history |
 | `done` | `{"usage": {"prompt_tokens": …, "completion_tokens": …, "cached": …}, "steps": 2}`, or `{"error": "<code>"}` after an error | re-enables input |

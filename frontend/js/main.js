@@ -1,14 +1,16 @@
 // App wiring: state, controls, map <-> panel, URL hash (#geo=ZCTA&id=36067&show=County&w=Population).
-import { checkCatalog, overlapsFor, resolveGeoid, searchGeographies } from "./api.js";
+import { checkCatalog, overlapsFor, postJSON, resolveGeoid, searchGeographies } from "./api.js";
 import { validateAction } from "./actions.js";
 import { initChat } from "./chat.js";
-import { GEO, GEOGRAPHIES, WEIGHTS } from "./config.js";
+import { API, GEO, GEOGRAPHIES, WEIGHTS } from "./config.js";
 import { mergeWeights, overlapCsv, overlapping } from "./crosswalk.js";
 import { CrosswalkMap } from "./map.js";
 import { overlayShares, renderEmpty, renderSelection, renderTarget } from "./panel.js";
+import { renderResult, resultCsv, resultRequest, summarize } from "./results.js";
 
 const $ = (sel) => document.querySelector(sel);
 const panel = $("#panel");
+const resultEl = $("#result");
 const layerSelect = $("#layer");
 const zoomHint = $("#zoom-hint");
 const search = $("#search");
@@ -129,15 +131,65 @@ function askAbout(target) {
   chat.prefill(question);
 }
 
-function downloadCsv(target) {
-  const result = state.results.get(target);
-  if (!result?.rows || !state.selected) return;
+function saveCsv(text, filename) {
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([overlapCsv(result.rows)], { type: "text/csv" }));
-  link.download = `${state.selected.token}_${state.selected.geoid}_${target}.csv`;
+  link.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+  link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
+
+function downloadCsv(target) {
+  const result = state.results.get(target);
+  if (!result?.rows || !state.selected) return;
+  saveCsv(overlapCsv(result.rows), `${state.selected.token}_${state.selected.geoid}_${target}.csv`);
+}
+
+// ---- result for many areas (the assistant's show_result) ------------------------------------
+async function showResult(query) {
+  const [path, body] = resultRequest(query);
+  const response = await postJSON(`${API}${path}`, body);   // the browser runs the query itself
+  state.result = summarize(query, response);
+  state.resultView = { expanded: false, onMap: GEO[query.target].drawable && state.result.shares.size > 0 };
+  resultEl.style.setProperty("--c", GEO[query.target].color);
+  renderResult(resultEl, state.result, state.resultView);
+  resultEl.hidden = panel.hidden;
+  if (state.resultView.onMap) await drawResult({ fit: true });
+}
+
+async function drawResult({ fit }) {
+  state.view.overlay = null;                                  // one overlay at a time
+  if (state.selected) rerenderTargets();
+  writeHash();
+  await map.showOverlay(state.result.target, state.result.shares);
+  if (fit) map.fitTo(state.result.target, [...state.result.shares.keys()]);
+}
+
+function closeResult() {
+  state.result = null;
+  resultEl.hidden = true;
+  resultEl.innerHTML = "";
+  map.clearOverlay();
+  if (state.view.overlay) drawOverlay(state.view.overlay, { fit: false });
+}
+
+resultEl.addEventListener("click", (e) => {
+  const button = e.target.closest("[data-result]");
+  if (!button || !state.result) return;
+  const what = button.dataset.result;
+  if (what === "close") return closeResult();
+  if (what === "csv") {
+    const { source, target, kind } = state.result;
+    return saveCsv(resultCsv(state.result), `${kind}_${source}_${target}.csv`);
+  }
+  if (what === "expand") state.resultView.expanded = !state.resultView.expanded;
+  if (what === "map") {
+    state.resultView.onMap = !state.resultView.onMap;
+    if (state.resultView.onMap) drawResult({ fit: true });
+    else map.clearOverlay();
+  }
+  renderResult(resultEl, state.result, state.resultView);
+});
 
 // ---- panel events (delegated) ----------------------------------------------------------------
 panel.addEventListener("click", (e) => {
@@ -154,6 +206,10 @@ panel.addEventListener("click", (e) => {
   if (action === "csv") downloadCsv(target);
   if (action === "ask-area" || action === "ask-target") askAbout(action === "ask-target" ? target : null);
   if (action === "show") {
+    if (state.result && state.resultView.onMap) {
+      state.resultView.onMap = false;                       // the panel's overlay replaces the result's
+      renderResult(resultEl, state.result, state.resultView);
+    }
     state.view.overlay = state.view.overlay === target ? null : target;
     if (state.view.overlay) drawOverlay(target);
     else map.clearOverlay();
@@ -217,6 +273,7 @@ function showTab(name) {
     tab.tabIndex = on ? 0 : -1;
     $(`#${key}`).hidden = !on;
   }
+  resultEl.hidden = !(name === "panel" && state.result);
   try {
     localStorage.setItem("crosswalk.tab", name);
   } catch {
@@ -329,6 +386,10 @@ const ACTIONS = {
   },
   async clear_selection() {
     clearSelection();
+    panelChanged();
+  },
+  async show_result(args) {
+    await showResult(args);
     panelChanged();
   },
 };

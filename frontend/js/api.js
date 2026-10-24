@@ -24,6 +24,14 @@ export function getJSON(url) {
   return cache.get(url);
 }
 
+/** POST JSON (not cached: used for one-off queries such as the assistant's show_result). */
+export async function postJSON(url, body) {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, json.code ?? "HTTP_ERROR", json.detail ?? res.statusText);
+  return json;
+}
+
 const qs = (params) => new URLSearchParams(params).toString();
 
 export const catalog = () => getJSON(`${API}/geographies`);

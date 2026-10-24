@@ -28,10 +28,10 @@ def test_tokens_and_geoid_lengths_match_the_registry():
     assert GEOID_LENGTHS == {g.token: g.geoid_length for g in GEOGRAPHIES}
 
 
-def test_the_eight_tools_of_the_design():
+def test_the_tools_of_the_design():
     assert [t["function"]["name"] for t in UI_TOOLS] == [
         "select_area", "set_layer", "show_overlaps", "focus_list", "set_view", "highlight", "fit_map",
-        "clear_selection"]
+        "clear_selection", "show_result"]
     assert all(t["function"]["description"].startswith("Map:") for t in UI_TOOLS)
 
 
@@ -126,3 +126,34 @@ async def test_with_map_control_off_the_model_hears_suggested():
     await llm.aclose()
     assert events[0][0] == "action"                       # still sent, as a suggestion button
     assert '"status":"suggested"' in seen[1]["messages"][-1]["content"]
+
+
+APPORTION = {"kind": "apportion", "source": "ZCTA", "target": "County", "values": {"36003": 1000, "36067": 500},
+             "method": "sum"}
+
+
+@pytest.mark.parametrize(("args", "problem"), [
+    (APPORTION, None),
+    ({"kind": "crosswalk", "source": "ZCTA", "target": "County", "ids": ["36003", "36067"]}, None),
+    ({**APPORTION, "kind": "table"}, "kind must be"),
+    ({**APPORTION, "target": "ZCTA"}, "must differ"),
+    ({**APPORTION, "target": "Zip"}, "unknown geography"),
+    ({"kind": "crosswalk", "source": "ZCTA", "target": "County"}, "needs ids"),
+    ({**APPORTION, "values": {}}, "needs values"),
+    ({**APPORTION, "values": {"36003": "lots"}}, "must be a number"),
+    ({**APPORTION, "values": {"3603": 5}}, "5-digit"),
+    ({**APPORTION, "method": "median"}, "sum or mean"),
+    ({"kind": "crosswalk", "source": "ZCTA", "target": "County", "ids": ["36003"] * 501}, "1 to 500"),
+])
+def test_show_result_rules(args, problem):
+    result = check_action("show_result", args)
+    assert (result is None) if problem is None else (problem in result)
+
+
+async def test_show_result_carries_the_query_typed():
+    events, tools = await run(text_reply(
+        '<function=show_result><parameter=kind>apportion</parameter><parameter=source>ZCTA</parameter>'
+        '<parameter=target>County</parameter><parameter=values>{"36003": 1000, "36067": 500}</parameter>'
+        '<parameter=method>sum</parameter></function>'), text_reply("Done."))
+    assert events[0] == ("action", {"tool": "show_result", "args": APPORTION, "step": 1})
+    assert tools.calls == []
