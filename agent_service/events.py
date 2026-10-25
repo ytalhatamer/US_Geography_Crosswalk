@@ -31,4 +31,10 @@ async def stream(events: AsyncIterator[Event]) -> AsyncIterator[str]:
         log.exception("chat turn failed")
         error = "INTERNAL"
         yield sse("error", {"code": error, "detail": "The chat service hit an unexpected error; see its log."})
+    finally:
+        # Close the turn now (it holds the one-turn-at-a-time lock) instead of leaving it to
+        # garbage collection after an early return on `done` or a client disconnect.
+        aclose = getattr(events, "aclose", None)
+        if aclose is not None:
+            await aclose()
     yield sse("done", {"error": error})

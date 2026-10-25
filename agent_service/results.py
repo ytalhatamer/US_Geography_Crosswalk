@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 
+from agent_service.ui_tools import NO_BOUNDARIES     # listed, but the map can't draw it
+
 TOP_ROWS = 5            # per geography in get_overlaps
 TOP_ROWS_ALL = 2        # per geography when more than 3 geographies were requested
 TOP_TABLE = 10          # crosswalk / apportion rows
@@ -17,7 +19,6 @@ MAX_LIST = 20           # any other list (fallback)
 MAX_CHARS = 8000        # last resort, after compaction
 SHARE_FIELDS = {"population_share", "housing_share", "land_share", "share_of_target_population",
                 "afact", "afact_geocorr", "afact_reverse"}
-NO_BOUNDARIES = {"CD120"}   # listed, but the map can't draw it
 NOTE = ("Only the top rows are listed; counts and totals are exact. Don't list more rows in the "
         "answer: give the count and the top few, and show the full list on the map.")
 

@@ -43,10 +43,15 @@ Next steps:
 
 ## Implementation
 
+**Status: v1.0.0** (2026-10-24): data pipeline, REST API, map app, MCP server and a local chat assistant.
+See [CHANGELOG.md](CHANGELOG.md).
+
 **Docs:**
 - [ARCHITECTURE.md](ARCHITECTURE.md): system diagrams, data flow, schema, and the local chatbot.
 - [docs/REST_EXAMPLES.md](docs/REST_EXAMPLES.md): every REST endpoint with curl, Python, pandas and JavaScript examples, caching and error codes.
 - [docs/MCP_EXAMPLES.md](docs/MCP_EXAMPLES.md): using the MCP server from Claude Code, Claude Desktop, Python, or the local Qwen model.
+- [docs/specs/local-chatbot.md](docs/specs/local-chatbot.md): the chat assistant's spec and success criteria; [evals/results.md](evals/results.md): its eval results.
+- [docs/reviews/v1-code-review.md](docs/reviews/v1-code-review.md): the v1 code review and follow-ups.
 
 ### Setup
 ```bash

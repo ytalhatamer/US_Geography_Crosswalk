@@ -227,6 +227,8 @@ Plan: [plan.md](plan.md) · Spec: [../docs/specs/local-chatbot.md](../docs/specs
   - **Files:** `ARCHITECTURE.md`, `README.md`, `docs/specs/local-chatbot.md`, `evals/results.md`
   - **Depends on:** all
 
-### ☐ Checkpoint D: done
+### ☑ Checkpoint D: v1.0.0 (2026-10-24)
+- Final code review: docs/reviews/v1-code-review.md (approve; 1 hardening fix applied, follow-ups listed).
+- Tagged v1.0.0 and pushed.
 - Every spec success criterion met and recorded.
 - Final commit on approval.

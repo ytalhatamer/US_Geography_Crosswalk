@@ -213,3 +213,13 @@ async def test_map_control_flag_reaches_the_model():
         resp = await client.post("/chat", json={"message": "Switch to counties", "map_control": False})
     assert [t for t, _ in parse(resp.text)] == ["action", "text", "done"]
     assert '"status":"suggested"' in seen[2]["messages"][-1]["content"]
+
+
+async def test_the_lock_is_released_as_soon_as_the_answer_ends():
+    """A question asked right after an answer must not be told BUSY."""
+    factory = agent_factory(text_reply("H"), text_reply("First."), text_reply("Second."))
+    async with served(factory) as (app, client):
+        await ask(client, "One")
+        assert not app.state.chat.lock.locked()               # no waiting for garbage collection
+        events = await ask(client, "Two")
+    assert events[-1][0] == "done" and events[0] == ("text", {"delta": "Second.", "step": 1})
