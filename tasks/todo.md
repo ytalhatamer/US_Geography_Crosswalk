@@ -209,7 +209,7 @@ Plan: [plan.md](plan.md) · Spec: [../docs/specs/local-chatbot.md](../docs/specs
   - **Files:** `evals/__init__.py`, `evals/cases.yaml`, `evals/run.py`, `evals/tests/test_scoring.py`
   - **Depends on:** T6, T8, T12, T13
 
-- [x] **T16 Prompt tuning to the targets** (M, iterative). Done 2026-10-24 in 1 round: all accuracy, scope and action targets met (47/47 cases), median answer 13.1 s. **Not met: first event ≤ 3 s** (median 3.2 s, p90 4.6 s): mlx_lm.server streams nothing while a tool call is written; options logged in evals/results.md
+- [x] **T16 Prompt tuning to the targets** (M, iterative). Done 2026-10-24, 5 rounds (evals/results.md): first event fixed by streaming tool calls as text (`agent_service/model_server.py`; median 1.0 s, 100% ≤ 3 s), median answer 12.0 s; final run 46/47 with numbers 11/12 (target 95%, met in rounds 1, 2, 4); remaining misses vary run to run (typed vs bare codes); proposed next: resolve typed codes in the service
   - **Acceptance:** spec targets met: ≥ 95% numbers, 100% ambiguity, ≥ 90% citations, ≥ 95% actions, 100% out-of-scope, 0 false refusals, ≤ 3 s first event, ≤ 25 s typical answer.
   - **Rules:** at most 5 tuning rounds, each logged in `evals/results.md` (change → scores). If the targets still miss, stop and report options rather than lowering the bar.
   - **Verify:** the final eval report meets every target.

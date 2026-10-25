@@ -1,5 +1,6 @@
 #!/bin/bash
-# Start the crosswalk API (:8000), the local model server (:8080) and the chat service (:8001),
+# Start the crosswalk API (:8000), the local model server (:8080; mlx_lm.server via
+# agent_service/model_server.py so tool calls stream as text) and the chat service (:8001),
 # in that order, waiting for each to be healthy. Safe to re-run: healthy services are left alone.
 # Logs: logs/api.log, logs/model.log, logs/chat.log. Stop everything with scripts/stop_all.sh.
 set -euo pipefail
@@ -34,7 +35,7 @@ start "API" "http://127.0.0.1:8000/api/v1/geographies" 120 logs/api.log \
   .venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000
 
 start "model server" "http://127.0.0.1:8080/v1/models" 600 logs/model.log \
-  .venv-llm/bin/mlx_lm.server --model "$MODEL" --host 127.0.0.1 --port 8080 \
+  .venv-llm/bin/python -m agent_service.model_server --model "$MODEL" --host 127.0.0.1 --port 8080 \
   --temp 0.2 --max-tokens 1024 --chat-template-args '{"enable_thinking": false}'
 
 if [[ ! -f data/rag/index.duckdb ]]; then

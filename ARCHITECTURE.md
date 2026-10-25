@@ -393,6 +393,8 @@ Tested with the real MCP tool definitions:
 
 A third shape turned up later: a Python-style `<tool_code>out_of_scope()</tool_code>`. Its arguments are read with `ast.literal_eval`, never executed.
 
+**Tool calls stream as text.** Stock `mlx_lm.server` captures a call while it is written and sends it only when complete, so every data question showed nothing for ~3 s. The model is therefore started through `agent_service/model_server.py`, which runs the unmodified server with the tokenizer's tool-call parser switched off: the chat template still receives the tool definitions, but the call's text streams (`<tool_call>` at ~0.9 s, the tool name at ~1.3 s), the client holds it back from the user and parses it, and the Ask tab shows the step at once.
+
 So the chat service:
 1. **Uses `tool_calls` when present,** and otherwise **parses Qwen's text formats** with a small fallback parser. While a reply streams, anything that could become call markup is held back, so no fragment reaches the user, and a `preparing` tool step is sent as soon as the tool's name appears.
 2. **Types every argument from the tool's definition.** A field defined as text stays text, never becoming a number. Without this rule, ZIP `60614` became the number 60614 and the tool rejected it; `02139` would lose its zero entirely.
@@ -451,7 +453,7 @@ The run took about 12–16 s, with every number taken from the tools.
 ### 9.10 Running it
 
 ```bash
-scripts/start_all.sh        # API :8000, model server :8080 (~15.5 GB), chat service :8001; waits for warm-up
+scripts/start_all.sh        # API :8000, model server :8080 (~15.5 GB, via agent_service/model_server.py), chat service :8001
 scripts/stop_all.sh         # stops all three (by port)
 .venv-llm/bin/python -m rag.build_index                    # rebuild the document index after doc changes
 .venv-llm/bin/python -m pytest agent_service rag evals     # chat unit tests (no model needed)
@@ -465,26 +467,27 @@ Logs go to `logs/`. The scripts can be re-run safely; the chat service's own MCP
 - **Calling it from code:** see "Using the tools from a local model" in `docs/MCP_EXAMPLES.md`.
 
 ### 9.11 Eval results (2026-10-24)
-`evals/` runs 47 cases against the real model, with expected numbers resolved live from the API; `evals/results.md` has the tuning log and `evals/reports/` the full reports.
+`evals/` runs 47 cases against the real model, with expected numbers resolved live from the API; `evals/results.md` has the tuning log (5 rounds) and `evals/reports/` the full reports. Final run (round 5):
 
 | Criterion | Target | Result |
 |---|---|---|
-| Numbers within 0.1 percentage point of the API | ≥ 95% | **12/12** |
+| Numbers within 0.1 percentage point of the API | ≥ 95% | 11/12 (92%; 12/12 in rounds 1, 2 and 4) |
 | Ambiguous codes: both meanings named | 100% | **4/4** |
 | Docs: a passage with the answer cited | ≥ 90% | **8/8** |
 | Expected map action with valid arguments | ≥ 95% | **7/7** |
 | Out of scope (incl. 2 injection attempts): exactly the fixed message, nothing run | 100% | **7/7** |
 | In-scope questions refused | 0 | **0 of 40** |
-| Typical full answer | median ≤ 25 s | **13.1 s** |
-| First visible step for a data question | within 3 s | **not met**: median 3.2 s, p90 4.6 s |
+| First visible step for a data question | within 3 s | **median 1.0 s, 100% within 3 s** |
+| Typical full answer | median ≤ 25 s | **12.0 s** (p90 20.8 s) |
 
-The tuning round that got there:
+What the tuning changed:
 - the share of a big area in a small one is read from the small area's overlaps;
 - the service sends `show_result` itself after crosswalk/apportion;
-- greetings and Excel/CSV questions are in scope;
-- tool steps are shown as soon as the tool's name is streamed.
+- greetings and Excel/CSV questions are in scope, and `out_of_scope` must name a reason;
+- typed codes are used directly while bare codes are looked up without a type;
+- tool calls stream as text (§9.6).
 
-The first-step target is missed because `mlx_lm.server` streams nothing while the model writes a tool call (~1 s to read the question, ~2 s to write the call). The options (a draft model for speculative decoding, or streaming the call text) are in `evals/results.md`. The Ask tab shows a typing indicator at once.
+Each run since round 2 has had 0–1 failures, in a different case each time, all of the same kind: the model sometimes reads a typed code ("ZIP 36067") as a bare, ambiguous one, or the reverse. The next step proposed in `evals/results.md` is to resolve typed codes in the service, so the model never has to decide.
 
 ## 10. Key decisions
 

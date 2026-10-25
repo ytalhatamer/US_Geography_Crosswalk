@@ -141,7 +141,7 @@ class Agent:
         turn = [{"role": "user", "content": map_context_block(map_context) + question}]
         usage = {"prompt_tokens": 0, "completion_tokens": 0, "cached": 0}
         step = actions = 0
-        result_shown = False
+        results_sent: list[dict] = []          # show_result queries already sent this turn
         while True:
             step += 1
             done, shown = None, False
@@ -198,7 +198,7 @@ class Agent:
             for call in calls:
                 if call.name in self.ui_names:              # map tools run in the browser
                     problem = check_action(call.name, call.arguments)
-                    if call.name == "show_result" and result_shown and not problem:
+                    if call.name == "show_result" and call.arguments in results_sent and not problem:
                         turn.append({"role": "tool", "tool_call_id": call.id, "content": SENT})   # already shown
                         continue
                     if problem:
@@ -238,12 +238,13 @@ class Agent:
                 yield Event("tool", {"name": call.name, "args": call.arguments,
                                      "status": "done" if ok else "error", "ms": ms, "step": step})
                 content = compact(call.name, text) if ok else text
-                if ok and call.name in ("crosswalk", "apportion") and not result_shown and actions < MAX_ACTIONS:
+                if ok and call.name in ("crosswalk", "apportion") and actions < MAX_ACTIONS:
                     # The full result goes to the user as a table + map; the browser re-runs the query.
+                    # A later result replaces an earlier one in the browser; identical repeats are skipped.
                     query = auto_result_query(call.name, call.arguments)
-                    if query and not check_action("show_result", query):
+                    if query and query not in results_sent and not check_action("show_result", query):
                         actions += 1
-                        result_shown = True
+                        results_sent.append(query)
                         yield Event("action", {"tool": "show_result", "args": query, "step": step})
                         content = _with_map_note(content, map_control)
                 turn.append({"role": "tool", "tool_call_id": call.id, "content": content})

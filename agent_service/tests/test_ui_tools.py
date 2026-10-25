@@ -197,3 +197,12 @@ async def test_preparing_step_comes_first_for_data_tools_only():
     assert events[0] == ("tool", {"name": "find_geography", "args": {}, "status": "preparing", "step": 1})
     events = await collect(call_reply("set_layer", geo_type="County"), text_reply("ok"))
     assert not any(d.get("status") == "preparing" for t, d in events if t == "tool")
+
+
+
+async def test_a_later_result_is_shown_too():
+    events = await collect(call_reply("crosswalk", source="ZCTA", target="County", ids='["36003"]'),
+                           call_reply("apportion", source="ZCTA", target="County", values='{"36003": 5}', method="mean"),
+                           text_reply("Done."))
+    kinds = [d["args"]["kind"] for t, d in events if t == "action"]
+    assert kinds == ["crosswalk", "apportion"]                 # the browser keeps the last one
