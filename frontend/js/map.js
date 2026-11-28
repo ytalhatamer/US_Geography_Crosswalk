@@ -107,7 +107,9 @@ export class CrosswalkMap {
       id: `line-${token}`, type: "line", source: src(token), "source-layer": SOURCE_LAYER,
       paint: {
         "line-color": geo.color,
-        "line-width": ["case", flag("selected"), 3, ["interpolate", ["linear"], ["zoom"], 4, 0.3, 10, 1.2]],
+        // ["zoom"] is only allowed at the top of an interpolate/step, so the selected case goes in each stop.
+        "line-width": ["interpolate", ["linear"], ["zoom"],
+          4, ["case", flag("selected"), 3, 0.3], 10, ["case", flag("selected"), 3, 1.2]],
       },
     });
     for (const layer of this.map.getStyle().layers) {

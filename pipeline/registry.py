@@ -13,8 +13,9 @@ UNASSIGNED_MIN_WIDTH = 5
 
 @dataclass(frozen=True)
 class Component:
-    column: str  # column name in the Geocorr CSV header row
-    width: int   # zero-padded width inside the GEOID
+    column: str         # column name in the Geocorr CSV header row
+    width: int          # zero-padded width inside the GEOID
+    chars: str = r"\d"  # regex class of allowed characters (SLD codes have letters, e.g. VT "A-1")
 
 
 @dataclass(frozen=True)
@@ -24,13 +25,26 @@ class Geography:
     label: str
     components: tuple[Component, ...]
     name_column: str | None = None    # descriptive name column in the CSV, if any
+    unassigned_codes: tuple[str, ...] = ()  # extra last-part codes meaning "[not in any X]"
 
     @property
     def geoid_length(self) -> int:
         return sum(c.width for c in self.components)
 
+    @property
+    def geoid_pattern(self) -> str:
+        """Regex (full match) for a valid GEOID, e.g. \\d{2}[0-9A-Z-]{3} for state legislative districts."""
+        return "".join(f"{c.chars}{{{c.width}}}" for c in self.components)
+
+    @property
+    def numeric(self) -> bool:
+        return all(c.chars == r"\d" for c in self.components)
+
     def has_unassigned_code(self, last_part: str) -> bool:
-        """Geocorr marks "[not in any X]" with 99999 on 5-digit codes (block group 9 is real)."""
+        """Geocorr marks "[not in any X]" with 99999 on 5-digit codes (block group 9 is real)
+        and with ZZ / ZZZ on congressional / state legislative districts."""
+        if last_part.upper() in self.unassigned_codes:
+            return True
         return self.components[-1].width >= UNASSIGNED_MIN_WIDTH and set(last_part) == {"9"}
 
     def build_geoid(self, row: dict[str, str]) -> str | None:
@@ -49,6 +63,7 @@ class Geography:
 _STATE = Component("state", 2)
 _COUNTY = Component("county", 5)
 _TRACT = Component("tract", 6)
+_SLD_CHARS = "[0-9A-Z-]"  # Vermont uses letters ("ADD", "A-1"); Nebraska has no lower house (blank)
 
 GEOGRAPHIES: tuple[Geography, ...] = (
     Geography("CensusBlockGroup", "blockgroup", "Census block group",
@@ -70,8 +85,15 @@ GEOGRAPHIES: tuple[Geography, ...] = (
               (_STATE, Component("puma22", 5)), "PUMA22name"),
     Geography("CBSA", "cbsa23", "Core-based statistical area (2023)",
               (Component("cbsa23", 5),), "CBSAName23"),
-    Geography("CD119", "cd119", "119th Congress district", (_STATE, Component("cd119", 2))),
-    Geography("CD120", "cd120", "120th Congress district", (_STATE, Component("cd120", 2))),
+    # ZZ = no district defined (water-only areas in CT, IL, NH; zero weight).
+    Geography("CD119", "cd119", "119th Congress district", (_STATE, Component("cd119", 2)),
+              unassigned_codes=("ZZ",)),
+    Geography("CD120", "cd120", "120th Congress district", (_STATE, Component("cd120", 2)),
+              unassigned_codes=("ZZ",)),
+    Geography("SLDU", "sldu26", "State legislative district \u2013 upper (2026)",
+              (_STATE, Component("sldu26", 3, _SLD_CHARS)), unassigned_codes=("ZZZ",)),
+    Geography("SLDL", "sldl26", "State legislative district \u2013 lower (2026)",
+              (_STATE, Component("sldl26", 3, _SLD_CHARS)), unassigned_codes=("ZZZ",)),
 )
 
 GEOGRAPHY_BY_TOKEN = {g.token: g for g in GEOGRAPHIES}

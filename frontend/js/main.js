@@ -2,7 +2,7 @@
 import { checkCatalog, overlapsFor, postJSON, resolveGeoid, searchGeographies } from "./api.js";
 import { validateAction } from "./actions.js";
 import { initChat } from "./chat.js";
-import { API, GEO, GEOGRAPHIES, WEIGHTS } from "./config.js";
+import { API, applyBoundaries, GEO, GEOGRAPHIES, WEIGHTS } from "./config.js";
 import { mergeWeights, overlapCsv, overlapping } from "./crosswalk.js";
 import { CrosswalkMap } from "./map.js";
 import { overlayShares, renderEmpty, renderSelection, renderTarget } from "./panel.js";
@@ -33,8 +33,10 @@ const map = new CrosswalkMap($("#map"), {
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // ---- layer switcher -------------------------------------------------------------------------
-layerSelect.innerHTML = GEOGRAPHIES.filter((g) => g.drawable)
-  .map((g) => `<option value="${g.token}">${g.label}</option>`).join("");
+function renderLayerSelect() {
+  layerSelect.innerHTML = GEOGRAPHIES.filter((g) => g.drawable)
+    .map((g) => `<option value="${g.token}">${g.label}</option>`).join("");
+}
 layerSelect.addEventListener("change", () => setActive(layerSelect.value));
 
 async function setActive(token) {
@@ -430,6 +432,12 @@ function writeHash() {
 }
 
 async function start() {
+  try {
+    applyBoundaries((await checkCatalog()).geographies);
+  } catch (err) {
+    console.warn("API catalog unavailable:", err.message);
+  }
+  renderLayerSelect();
   const params = new URLSearchParams(location.hash.slice(1));
   const geo = GEO[params.get("geo")]?.drawable ? params.get("geo") : "ZCTA";
   if (WEIGHTS.some((w) => w.token === params.get("w"))) state.view.weight = params.get("w");
@@ -438,7 +446,6 @@ async function start() {
     state.view.overlay = params.get("show");
     state.fitOverlay = true;
   }
-  checkCatalog().catch((err) => console.warn("API catalog unavailable:", err.message));
   let tab = "panel";
   try {
     tab = localStorage.getItem("crosswalk.tab") === "chat" ? "chat" : "panel";

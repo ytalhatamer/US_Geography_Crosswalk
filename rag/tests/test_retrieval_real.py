@@ -4,7 +4,8 @@ Skipped until the index is built (python -m rag.build_index). Each question pass
 passage contains its answer, wherever in the docs that is. All 8 must be within the top 3 (what
 search_docs hands the model). The plan's target of 7/8 first is not met: measured 6/8 on
 2026-10-23 (afact's definition row is 3rd behind two other afact passages; CD120's note is 2nd
-behind the API guide's intro), so this guards against falling below what was measured.
+behind the API guide's intro), so this guards against falling below what was measured. 2026-11-25:
+the CD120 question became the TIGER shoreline one (CD120/SLDU/SLDL are drawn now); also 2nd.
 """
 import re
 
@@ -17,7 +18,7 @@ QUESTIONS = [
     ("Why is afact recomputed instead of using Geocorr's value?", r"rounds afact to 4 decimals"),
     ("Do I need to keep leading zeros in GEOIDs?", r"leading zeros"),
     ("Is 01001 a county or a ZIP code?", r"1,506|Agawam"),
-    ("Why can't I see 120th congressional districts on the map?", r"[Cc]ongress boundaries|listed only|not drawn"),
+    ("Why do state legislative and 120th congressional districts extend into lakes on the map?", r"shoreline"),
     ("What does the PAIR_NOT_AVAILABLE error mean?", r"PAIR_NOT_AVAILABLE"),
     ("When should I use sum and when mean to move values between geographies?", r"rates|medians"),
     ("What is unassigned_value in an apportion result?", r"unassigned_value"),

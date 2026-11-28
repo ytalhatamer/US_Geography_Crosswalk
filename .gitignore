@@ -212,6 +212,8 @@ crosswalks/*.part
 crosswalks/_manifest.jsonl
 !crosswalks/CensusBlockGroup_CensusTract_Population_EXAMPLE.csv
 data/
+# Backup of the previous store (kept while checking a rebuild; delete when done)
+data_old/
 .DS_Store
 
 # Map tiles and their source downloads (rebuild with frontend/tools/build_tiles.py)

@@ -63,14 +63,16 @@ def geoid_sql(geo: Geography) -> str:
     """SQL expression mirroring Geography.build_geoid (kept in sync by tests)."""
     parts = [f"lpad(replace(trim({_q(c.column)}), '.', ''), {c.width}, '0')" for c in geo.components]
     blank = " OR ".join(f"trim({_q(c.column)}) = ''" for c in geo.components)
+    last = f"replace(trim({_q(geo.components[-1].column)}), '.', '')"
     if geo.components[-1].width >= UNASSIGNED_MIN_WIDTH:
-        last = f"replace(trim({_q(geo.components[-1].column)}), '.', '')"
         blank += f" OR regexp_full_match({last}, '9+')"
+    if geo.unassigned_codes:
+        blank += f" OR upper({last}) IN ({', '.join(repr(c) for c in geo.unassigned_codes)})"
     return f"CASE WHEN {blank} THEN NULL ELSE {' || '.join(parts)} END"
 
 
 def name_sql(geo: Geography, header: set[str]) -> str:
-    """Human-readable name; Geocorr has no name column for tracts, block groups and CDs."""
+    """Human-readable name; Geocorr has no name column for tracts, block groups, CDs and SLDs."""
     county = "CountyName" if "CountyName" in header else None
     if geo.name_column and geo.name_column in header:
         return f"nullif(trim({_q(geo.name_column)}), '')"
@@ -80,6 +82,9 @@ def name_sql(geo: Geography, header: set[str]) -> str:
         return "'Block Group ' || trim(blockgroup) || ', Tract ' || trim(tract) || ', ' || trim(CountyName)"
     if geo.code.startswith("cd") and "stab" in header:
         return f"trim(stab) || '-' || trim({_q(geo.code)})"
+    if geo.code.startswith("sld") and "stab" in header:
+        chamber = "Upper" if geo.code.startswith("sldu") else "Lower"
+        return f"trim(stab) || ' {chamber} ' || trim({_q(geo.code)})"
     return "NULL"
 
 
@@ -234,11 +239,12 @@ def validate(con: duckdb.DuckDBPyConnection) -> dict:
     for geo in GEOGRAPHIES:
         bad = con.execute("""
             SELECT count(*) FROM final
-            WHERE (source_geo = ? AND length(source_geoid) <> ?)
-               OR (target_geo = ? AND length(target_geoid) <> ?)
-        """, [geo.token, geo.geoid_length, geo.token, geo.geoid_length]).fetchone()[0]
+            WHERE (source_geo = ? AND NOT regexp_full_match(source_geoid, ?))
+               OR (target_geo = ? AND NOT regexp_full_match(target_geoid, ?))
+        """, [geo.token, geo.geoid_pattern, geo.token, geo.geoid_pattern]).fetchone()[0]
         if bad:
-            problems.append(f"{geo.token}: {bad} GEOIDs with length != {geo.geoid_length}")
+            problems.append(f"{geo.token}: {bad} GEOIDs not matching {geo.geoid_pattern} "
+                            f"({geo.geoid_length} characters)")
 
     missing_afact = con.execute(
         "SELECT count(*) FROM final WHERE afact IS NULL AND weight_value > 0"

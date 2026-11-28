@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+**Data and API**
+- State legislative districts, 2026: `SLDU` (upper) and `SLDL` (lower), Geocorr `sldu26`/`sldl26`. 14 geographies,
+  546 crosswalks (150 new files). Their codes can contain letters (VT `50A-1`), so GEOID checks use a per-geography
+  pattern from the registry and SLD codes are matched case-insensitively.
+- Census "no district" codes are unassigned: `ZZZ` for SLDs and `ZZ` for CD119/CD120 (water-only areas in CT, IL,
+  NH, all zero weight). The six `CT/IL/NH-ZZ` pseudo-districts are gone.
+- `GET /api/v1/geographies` reports `has_boundaries` per geography (a map tile file exists).
+- The Geocorr downloader verifies TLS with the OS trust store (`truststore`): Geocorr's certificate chain changed
+  on 2026-10-29 to a root certifi does not include.
+
+**Map**
+- CD120, SLDU and SLDL are drawn, from TIGER/Line 2026 per-state files (not clipped to the shoreline). Drawable
+  layers follow the API's `has_boundaries`.
+
 ## v1.0.0 (2026-10-24)
 
 First complete version.

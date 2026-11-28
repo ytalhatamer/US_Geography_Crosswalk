@@ -8,7 +8,7 @@ def test_words():
 
 def test_zip_with_dropped_zero_fits_zcta_and_county():
     cands = {c.geo_type: c for c in id_candidates("zip", ["1001", "36067", "02108"])}
-    assert set(cands) == {"ZCTA", "County", "CBSA"}   # all 5 digits: checked against the API, not guessed
+    assert set(cands) == {"ZCTA", "County", "CBSA", "SLDU", "SLDL"}  # all 5 chars: the API decides
     assert cands["ZCTA"].padded == 1 and cands["ZCTA"].name_hint
     assert not cands["County"].name_hint
     assert id_candidates("zip", ["1001", "36067"])[0].geo_type == "ZCTA"  # name hint ranks first
@@ -52,3 +52,15 @@ def test_method_suggestions():
         assert suggest_method(col, list(values)).method == method, col
     assert suggest_method("name", ["Prattville", "Agawam"]) is None
     assert suggest_method("population", ["120", "NA", ""]).method == "sum"
+
+
+def test_state_legislative_district_codes_with_letters():
+    assert [c.geo_type for c in id_candidates("sldl", ["50A-1", "50a-2", "50ADD"])] == ["SLDL", "SLDU"]
+    assert id_candidates("sldl", ["50A_1"]) == []
+    assert pad("50a-1", 5) == "50A-1"
+
+
+def test_looks_like_geoid():
+    from mcp_server.detect import looks_like_geoid
+    assert looks_like_geoid("01001") and looks_like_geoid("50a-1") and looks_like_geoid("1001")
+    assert not looks_like_geoid("Agawam") and not looks_like_geoid("ADD")

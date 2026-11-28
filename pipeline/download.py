@@ -1,7 +1,7 @@
 """Download every Geocorr 2022 crosswalk permutation into crosswalks/.
 
 Usage:
-    python -m pipeline.download                    # all 396 jobs, 4 workers
+    python -m pipeline.download                    # all 546 jobs, 4 workers
     python -m pipeline.download --workers 6
     python -m pipeline.download --only CensusBlockGroup,CensusTract --weights Population
     python -m pipeline.download --dry-run
@@ -18,6 +18,7 @@ import json
 import logging
 import random
 import re
+import ssl
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -26,6 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
+import truststore
 
 from pipeline.registry import (
     GEOGRAPHY_BY_TOKEN,
@@ -187,8 +189,11 @@ class Downloader:
 
     def _client(self) -> httpx.Client:
         if not hasattr(self._local, "client"):
+            # OS trust store: Geocorr's certificate (renewed 2026-10-29) chains to emSign Root TLS
+            # CA - G1, which macOS trusts but certifi did not include as of 2026.10.23.
             self._local.client = httpx.Client(
-                timeout=BROKER_TIMEOUT, headers={"User-Agent": USER_AGENT}, follow_redirects=True
+                timeout=BROKER_TIMEOUT, headers={"User-Agent": USER_AGENT}, follow_redirects=True,
+                verify=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT),
             )
         return self._local.client
 

@@ -42,7 +42,7 @@ ERRORS: dict[str, ErrorSpec] = {e.code: e for e in (
               "unknown geography, weight or format. `errors` lists each problem with its parameter.",
               "1 parameter is invalid."),
     ErrorSpec("INVALID_GEOID", 422, "Malformed GEOID",
-              "An ID does not have the digit count of the geography in the URL (e.g. an 11-digit "
+              "An ID does not have the shape of the geography in the URL (e.g. an 11-digit "
               "tract GEOID sent as a County). Counties and ZCTAs are both 5 digits, so a ZCTA sent "
               "as a County is well-formed: use GET /api/v1/geoids/{geoid} to check which "
               "geographies a code belongs to. `invalid_ids` lists up to 20 offending IDs.",

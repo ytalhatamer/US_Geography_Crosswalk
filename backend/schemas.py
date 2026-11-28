@@ -21,7 +21,9 @@ class GeographyInfo(BaseModel):
     token: str = Field(description="Name used in URLs and request bodies", examples=["CensusTract"])
     label: str = Field(examples=["Census tract"])
     geocorr_code: str = Field(description="Geocorr 2022 code it was downloaded as", examples=["tract"])
-    geoid_length: int = Field(description="Digits in a GEOID of this type", examples=[11])
+    geoid_length: int = Field(description="Characters in a GEOID of this type", examples=[11])
+    has_boundaries: bool = Field(description="Map tiles exist for this type (frontend/tiles/{token}.pmtiles), "
+                                             "so the map app can draw it", examples=[True])
 
 
 class WeightInfo(BaseModel):
@@ -33,8 +35,8 @@ class WeightInfo(BaseModel):
 class Catalog(BaseModel):
     geographies: list[GeographyInfo]
     weights: list[WeightInfo]
-    available_pairs: int = Field(description="(weight, source, target) crosswalks loaded; 396 when complete",
-                                 examples=[396])
+    available_pairs: int = Field(description="(weight, source, target) crosswalks loaded; 546 when complete",
+                                 examples=[546])
     build_id: str = Field(description="Changes whenever the data is rebuilt; also the ETag",
                           examples=["1791009931"])
 

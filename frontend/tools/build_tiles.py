@@ -10,7 +10,8 @@ Writes frontend/tiles/{Token}.pmtiles (one vector layer "areas" with `geoid` and
 frontend/tiles/bbox/{Token}.json (geoid -> [w, s, e, n]). Then checks every layer's GEOIDs
 against the API's data/geographies.parquet and fails if fewer than 99% match either way.
 
-CD120 has no published boundaries yet (checked 2026-10-05), so it is not built.
+CD120, SLDU and SLDL come from TIGER/Line 2026 per-state files (no 2026 cartographic files yet),
+so unlike the other layers they are not clipped to the shoreline and extend into lakes and the sea.
 """
 from __future__ import annotations
 
@@ -57,9 +58,19 @@ def column(name: str) -> Callable[[pd.DataFrame], pd.Series]:
     return lambda df: df[name]
 
 
-def cd_name(df: pd.DataFrame) -> pd.Series:
+def cd_name(district: str) -> Callable[[pd.DataFrame], pd.Series]:
     """"AL-01", like the API's names for congressional districts."""
-    return df["STATEFP"].map(STATES) + "-" + df["CD119FP"]
+    return lambda df: df["STATEFP"].map(STATES) + "-" + df[district]
+
+
+def tiger_name(df: pd.DataFrame) -> pd.Series:
+    """"Addison Senatorial District, VT" (TIGER/Line files have no state abbreviation column)."""
+    return df["NAMELSAD"] + ", " + df["STATEFP"].map(STATES)
+
+
+def tiger(folder: str, suffix: str, skip: tuple[str, ...] = ()) -> tuple[str, ...]:
+    """TIGER/Line 2026 per-state files, e.g. TIGER2026/SLDU/tl_2026_01_sldu.zip."""
+    return tuple(f"TIGER2026/{folder}/tl_2026_{s}_{suffix}.zip" for s in STATES if s not in skip)
 
 
 @dataclass(frozen=True)
@@ -88,7 +99,11 @@ LAYERS = {layer.token: layer for layer in (
     Layer("PUMA", tuple(f"GENZ2020/shp/cb_2020_{s}_puma20_500k.zip" for s in STATES),
           "GEOID20", column("NAMELSAD20")),
     Layer("CBSA", ("GENZ2023/shp/cb_2023_us_cbsa_500k.zip",), "GEOID", column("NAMELSAD")),
-    Layer("CD119", ("GENZ2025/shp/cb_2025_us_cd119_500k.zip",), "GEOID", cd_name),
+    Layer("CD119", ("GENZ2025/shp/cb_2025_us_cd119_500k.zip",), "GEOID", cd_name("CD119FP")),
+    Layer("CD120", tiger("CD", "cd120"), "GEOID", cd_name("CD120FP")),
+    Layer("SLDU", tiger("SLDU", "sldu"), "GEOID", tiger_name),
+    # Nebraska has a one-house legislature and DC none, so they have no lower-house file.
+    Layer("SLDL", tiger("SLDL", "sldl", skip=("31", "11")), "GEOID", tiger_name),
 )}
 
 
@@ -115,8 +130,9 @@ def read_layer(layer: Layer) -> gpd.GeoDataFrame:
                             "name": layer.name(raw).astype(str)},
                            geometry=raw.geometry, crs=4326)
     if layer.token not in CROSS_STATE:
-        # Island areas (AS, GU, MP, VI) have shapes but no Geocorr data.
-        gdf = gdf[gdf["geoid"].str[:2].isin(STATES)]
+        # Island areas (AS, GU, MP, VI) have shapes but no Geocorr data; districts coded all Z
+        # ("09ZZ", "33ZZZ") are water with no district, unassigned in the API.
+        gdf = gdf[gdf["geoid"].str[:2].isin(STATES) & ~gdf["geoid"].str[2:].str.fullmatch("Z+")]
     if gdf["geoid"].duplicated().any():
         # Multi-part areas split across rows: merge so each GEOID is one feature.
         gdf = gdf.dissolve(by="geoid", aggfunc="first", as_index=False)

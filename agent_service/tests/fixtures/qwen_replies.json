@@ -1,5 +1,5 @@
 {
-  "_about": "tool_schemas: snapshot of the real MCP tool input schemas (mcp_server, HTTP mode, generated 2026-10-15). replies: assistant messages from mlx_lm.server + Qwen3.6-27B-4bit; 'real' ones are copied from setup Steps 5/5b (tool-call ids were not captured there, so ids are placeholders); 'synthetic' ones cover edge cases the real runs did not produce.",
+  "_about": "tool_schemas: snapshot of the real MCP tool input schemas (mcp_server, generated 2026-10-15; enums refreshed 2026-11-17 for SLDU/SLDL). replies: assistant messages from mlx_lm.server + Qwen3.6-27B-4bit; 'real' ones are copied from setup Steps 5/5b (tool-call ids were not captured there, so ids are placeholders); 'synthetic' ones cover edge cases the real runs did not produce.",
   "tool_schemas": {
     "list_geographies": {
       "type": "object",
@@ -29,7 +29,9 @@
                 "PUMA",
                 "CBSA",
                 "CD119",
-                "CD120"
+                "CD120",
+                "SLDU",
+                "SLDL"
               ],
               "type": "string"
             },
@@ -72,7 +74,9 @@
             "PUMA",
             "CBSA",
             "CD119",
-            "CD120"
+            "CD120",
+            "SLDU",
+            "SLDL"
           ],
           "title": "Geo Type",
           "type": "string"
@@ -98,7 +102,9 @@
                   "PUMA",
                   "CBSA",
                   "CD119",
-                  "CD120"
+                  "CD120",
+                  "SLDU",
+                  "SLDL"
                 ],
                 "type": "string"
               },
@@ -144,7 +150,9 @@
             "PUMA",
             "CBSA",
             "CD119",
-            "CD120"
+            "CD120",
+            "SLDU",
+            "SLDL"
           ],
           "title": "Source",
           "type": "string"
@@ -162,7 +170,9 @@
             "PUMA",
             "CBSA",
             "CD119",
-            "CD120"
+            "CD120",
+            "SLDU",
+            "SLDL"
           ],
           "title": "Target",
           "type": "string"
@@ -217,7 +227,9 @@
             "PUMA",
             "CBSA",
             "CD119",
-            "CD120"
+            "CD120",
+            "SLDU",
+            "SLDL"
           ],
           "title": "Source",
           "type": "string"
@@ -235,7 +247,9 @@
             "PUMA",
             "CBSA",
             "CD119",
-            "CD120"
+            "CD120",
+            "SLDU",
+            "SLDL"
           ],
           "title": "Target",
           "type": "string"

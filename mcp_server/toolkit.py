@@ -233,18 +233,19 @@ class Toolkit:
         return Catalog(
             geographies=geos, weights=[w["token"] for w in api["weights"]],
             loaded_pairs=api["available_pairs"],
-            guidance=("GEOIDs are digit strings; keep leading zeros. County and ZCTA codes are both "
-                      "5 digits and 1,506 codes are both, so always confirm the type. Use method 'sum' "
-                      "for counts and 'mean' for rates, medians and averages. CD120 has no map "
-                      "boundaries yet but its crosswalks work."))
+            guidance=("GEOIDs are digit strings (state legislative districts SLDU/SLDL may also contain "
+                      "letters, e.g. VT 50A-1); keep leading zeros. County and ZCTA codes are both "
+                      "5 digits and 1,506 codes are both, and CBSA and SLDU/SLDL codes are 5 characters "
+                      "too, so always confirm the type. Use method 'sum' "
+                      "for counts and 'mean' for rates, medians and averages."))
 
     async def find_geography(self, query: str, geo_type: str | None = None, limit: int = 5) -> FindResult:
         q = query.strip()
         types = [_geo(geo_type).token] if geo_type else [g.token for g in GEOGRAPHIES]
-        if detect.DIGITS.fullmatch(q):
-            note = None
+        if detect.looks_like_geoid(q):
+            q, note = q.upper(), None
             matches = (await self._call("GET", f"/geoids/{q}"))["matches"]
-            if not matches and len(q) + 1 in GEOID_LENGTHS:  # dropped leading zero, e.g. ZIP 1001
+            if not matches and detect.DIGITS.fullmatch(q) and len(q) + 1 in GEOID_LENGTHS:  # dropped leading zero, e.g. ZIP 1001
                 matches = (await self._call("GET", f"/geoids/{q.zfill(len(q) + 1)}"))["matches"]
                 if matches:
                     note = f"No area has code {q}; matched {q.zfill(len(q) + 1)} (leading zero restored)."

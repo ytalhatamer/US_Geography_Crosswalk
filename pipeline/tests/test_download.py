@@ -17,8 +17,8 @@ BG_TRACT = Job(G["CensusBlockGroup"], G["CensusTract"], W["Population"])
 
 def test_registry_counts():
     assert len(STATES) == 52 and len(set(STATES)) == 52
-    assert len(pairs()) == 132
-    assert len(select_jobs(None, None)) == 396
+    assert len(pairs()) == 182
+    assert len(select_jobs(None, None)) == 546
 
 
 def test_params_untick_zero_blocks_and_select_all_states():
@@ -86,3 +86,12 @@ def test_decode_csv_handles_cp1252_mislabelled_as_utf8():
 def test_block_group_9_is_not_the_unassigned_sentinel():
     row = {"county": "01001", "tract": "0201.00", "blockgroup": "9"}
     assert G["CensusBlockGroup"].build_geoid(row) == "010010201009"
+
+
+def test_client_verifies_with_the_os_trust_store(tmp_path):
+    """Geocorr's chain ends at a root certifi lacks (2026-10); the OS store has it."""
+    import truststore
+    from pipeline.download import Downloader
+    client = Downloader(out_dir=tmp_path)._client()
+    ctx = client._transport._pool._ssl_context
+    assert isinstance(ctx, truststore.SSLContext) and ctx.verify_mode.name == "CERT_REQUIRED"

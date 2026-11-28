@@ -17,7 +17,9 @@ test("valid actions pass", () => {
   ok("select_area", { geo_type: "CensusTract", geoid: "17031010100" });
   ok("set_layer", { geo_type: "County" });
   ok("show_overlaps", { target: "UnifiedSchoolDistrict", weight: "HousingUnits" });
-  ok("focus_list", { target: "CD120", expand: true });          // listed even without boundaries
+  ok("focus_list", { target: "CD120", expand: true });
+  ok("focus_list", { target: "SLDL" });
+  ok("show_result", { kind: "crosswalk", source: "SLDL", target: "County", ids: ["50A-1", "01105"] });
   ok("set_view", { mode: "reverse" });
   ok("highlight", { geo_type: "County", geoids: ["01001", "01003"], label: "Result" });
   ok("fit_map", { geo_type: "CD119", geoids: ["0107"] });
@@ -35,13 +37,9 @@ test("GEOIDs must have the geography's digit count", () => {
   bad("select_area", { geo_type: "ZCTA", geoid: 60614 }, /5-digit/);           // a number, not text
   bad("select_area", { geo_type: "CensusTract", geoid: "17031" }, /11-digit/);
   bad("highlight", { geo_type: "County", geoids: ["01001", "1003"] }, /5-digit/);
+  bad("show_result", { kind: "crosswalk", source: "SLDL", target: "County", ids: ["50A_1"] }, /5-character/);
   bad("fit_map", { geo_type: "County", geoids: [] }, /no GEOIDs/);
   bad("fit_map", { geo_type: "County", geoids: Array(MAX_IDS + 1).fill("01001") }, /more than 500/);
-});
-
-test("drawing needs map boundaries", () => {
-  bad("show_overlaps", { target: "CD120" }, /no map boundaries/);
-  bad("select_area", { geo_type: "CD120", geoid: "0101" }, /no map boundaries/);
 });
 
 test("weights, modes and flags are checked", () => {
@@ -76,4 +74,19 @@ test("section CSV keeps leading zeros and sorts by population share", () => {
     + "share_of_target_population,share_of_target_housing,share_of_target_land,population,housing_units,land_area_sqmi");
   assert.equal(first, '"01001","Autauga AL",0.75,,,0.03,,,30,,');
   assert.equal(second, '"01003","Baldwin, ""AL""",0.25,,0.5,0.01,,0.02,10,,1.5');
+});
+
+test("the API's has_boundaries decides which layers can be drawn", async () => {
+  const { applyBoundaries, GEO } = await import("../js/config.js");
+  ok("show_overlaps", { target: "SLDU" });                       // drawable by default (tiles built)
+  applyBoundaries([{ token: "SLDU", has_boundaries: false }, { token: "Nope", has_boundaries: true },
+                   { token: "CD120" }]);                          // unknown token and missing field ignored
+  try {
+    bad("show_overlaps", { target: "SLDU" }, /no map boundaries/);   // drawing needs map boundaries
+    bad("select_area", { geo_type: "SLDU", geoid: "50ADD" }, /no map boundaries/);
+    ok("focus_list", { target: "SLDU" });                          // listed even without boundaries
+    ok("show_overlaps", { target: "CD120" });
+  } finally {
+    GEO.SLDU.drawable = true;
+  }
 });

@@ -6,10 +6,13 @@ MAX_ACTIONS per turn.
 """
 from __future__ import annotations
 
-# Same tokens and GEOID lengths as pipeline/registry.py (tests/test_ui_tools.py checks).
+import re
+
+# Same tokens, GEOID lengths and letter-code patterns as pipeline/registry.py (tests/test_ui_tools.py checks).
 GEOID_LENGTHS = {"CensusBlockGroup": 12, "CensusTract": 11, "ZCTA": 5, "County": 5, "Place": 7,
                  "UnifiedSchoolDistrict": 7, "ElementarySchoolDistrict": 7, "SecondarySchoolDistrict": 7,
-                 "PUMA": 7, "CBSA": 5, "CD119": 4, "CD120": 4}
+                 "PUMA": 7, "CBSA": 5, "CD119": 4, "CD120": 4, "SLDU": 5, "SLDL": 5}
+LETTER_CODES = {"SLDU": r"\d{2}[0-9A-Z-]{3}", "SLDL": r"\d{2}[0-9A-Z-]{3}"}  # e.g. VT 50A-1
 WEIGHTS = ("Population", "HousingUnits", "LandArea")
 MAX_ACTIONS = 5
 MAX_RESULT_IDS = 500     # per show_result query (the browser re-runs it against the API)
@@ -19,9 +22,10 @@ SUGGESTED = ('{"status":"suggested","note":"Map control is off: the user sees a 
              'Say they can click it; don\'t say the map changed."}')
 
 GEO = {"type": "string", "enum": list(GEOID_LENGTHS)}
-GEOID = {"type": "string", "pattern": "^[0-9]{4,12}$",
+GEOID = {"type": "string", "pattern": "^[0-9A-Z-]{4,12}$",
          "description": "Full GEOID with leading zeros (ZCTA/County/CBSA 5, Place/PUMA/school districts 7, "
-                        "tract 11, block group 12, congressional district 4 digits)"}
+                        "tract 11, block group 12, congressional district 4 digits; state legislative "
+                        "district 5 characters, may contain letters, e.g. 50A-1)"}
 
 
 def _tool(name: str, description: str, properties: dict, required: list[str]) -> dict:
@@ -65,16 +69,18 @@ UI_TOOLS = [
 ]
 UI_TOOL_NAMES = frozenset(t["function"]["name"] for t in UI_TOOLS)
 
-NO_BOUNDARIES = {"CD120"}                      # listed in the overlap list, but not drawable
+NO_BOUNDARIES: set[str] = set()                # listed in the overlap list, but not drawable (all have tiles)
 GEO_ARGS = {"select_area": "geo_type", "set_layer": "geo_type", "show_overlaps": "target",
             "focus_list": "target", "highlight": "geo_type", "fit_map": "geo_type"}
 DRAWS = {"select_area", "set_layer", "show_overlaps", "highlight", "fit_map"}
 
 
 def _geoid_problem(token: str, geoid) -> str | None:
-    if isinstance(geoid, str) and geoid.isdigit() and len(geoid) == GEOID_LENGTHS[token]:
+    pattern = LETTER_CODES.get(token, rf"\d{{{GEOID_LENGTHS[token]}}}")
+    if isinstance(geoid, str) and re.fullmatch(pattern, geoid):
         return None
-    return (f"{geoid!r} is not a {GEOID_LENGTHS[token]}-digit {token} GEOID; "
+    shape = "5-character" if token in LETTER_CODES else f"{GEOID_LENGTHS[token]}-digit"
+    return (f"{geoid!r} is not a {shape} {token} GEOID; "
             "use a GEOID from a tool result, with its leading zeros")
 
 

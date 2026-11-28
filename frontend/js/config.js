@@ -9,8 +9,9 @@ export const CHAT = globalThis.location ? `${location.protocol}//${location.host
 export const BASEMAP = "https://tiles.openfreemap.org/styles/positron";
 export const HOME_BOUNDS = [[-125, 24.3], [-66.9, 49.5]]; // lower 48
 
-/** order = display order; digits = GEOID length; minZoom = below this the layer has no tiles;
- *  drawable = has boundaries. */
+/** order = display order; digits = GEOID length; pattern = GEOID regex when codes may contain
+ *  letters; minZoom = below this the layer has no tiles; drawable = has boundaries (default true,
+ *  then set from the API's has_boundaries at start-up, see applyBoundaries). */
 export const GEOGRAPHIES = [
   { token: "ZCTA", digits: 5, label: "ZIP Code (ZCTA)", short: "ZIP", color: "#2563eb", minZoom: 3 },
   { token: "County", digits: 5, label: "County", short: "County", color: "#7c3aed", minZoom: 3 },
@@ -23,11 +24,22 @@ export const GEOGRAPHIES = [
   { token: "PUMA", digits: 7, label: "PUMA", short: "PUMA", color: "#db2777", minZoom: 3 },
   { token: "CBSA", digits: 5, label: "Metro / micro area (CBSA)", short: "CBSA", color: "#b45309", minZoom: 3 },
   { token: "CD119", digits: 4, label: "Congressional district (119th)", short: "CD 119", color: "#dc2626", minZoom: 3 },
-  { token: "CD120", digits: 4, label: "Congressional district (120th)", short: "CD 120", color: "#991b1b", minZoom: 3,
-    drawable: false, note: "Census has not published 120th Congress boundaries yet; listed only." },
-].map((g) => ({ drawable: true, ...g }));
+  { token: "CD120", digits: 4, label: "Congressional district (120th)", short: "CD 120", color: "#991b1b", minZoom: 3 },
+  { token: "SLDU", digits: 5, pattern: "\\d{2}[0-9A-Z-]{3}", label: "State legislative district – upper (2026)",
+    short: "SLD upper", color: "#9333ea", minZoom: 3 },
+  { token: "SLDL", digits: 5, pattern: "\\d{2}[0-9A-Z-]{3}", label: "State legislative district – lower (2026)",
+    short: "SLD lower", color: "#c026d3", minZoom: 3 },
+].map((g) => ({ drawable: true, note: "No map tiles for this geography yet; listed only.", ...g }));
 
 export const GEO = Object.fromEntries(GEOGRAPHIES.map((g) => [g.token, g]));
+
+/** Use the API's has_boundaries (GET /api/v1/geographies) for each known geography; an API
+ *  without the field leaves the defaults above. */
+export function applyBoundaries(apiGeographies) {
+  for (const g of apiGeographies ?? []) {
+    if (GEO[g.token] && typeof g.has_boundaries === "boolean") GEO[g.token].drawable = g.has_boundaries;
+  }
+}
 
 export const WEIGHTS = [
   { token: "Population", label: "Population", short: "Pop." },

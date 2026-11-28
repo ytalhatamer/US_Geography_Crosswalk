@@ -18,6 +18,8 @@ https://mcdc.missouri.edu/applications/geocorr2022.html website provides these c
 	1.10. Core-based statistical area (CBSA)
 	1.11. 119th Congress
 	1.12. 120th Congress
+	1.13. State legislative district - upper (2026)
+	1.14. State legislative district - lower (2026)
 2. Weighting variable can be one of the three
 	2.1. Population (2020 census)
 	2.2. Land area
@@ -61,12 +63,12 @@ python3 -m venv .venv
 
 ### 1. Download crosswalks from Geocorr 2022
 ```bash
-.venv/bin/python -m pipeline.download                 # all 396 files, 4 parallel workers
+.venv/bin/python -m pipeline.download                 # all 546 files, 4 parallel workers
 .venv/bin/python -m pipeline.download --workers 6     # max 6
 .venv/bin/python -m pipeline.download --only CensusBlockGroup,CensusTract --weights Population
 .venv/bin/python -m pipeline.download --dry-run       # list pending files
 ```
-- 12 geographies × 11 targets × 3 weights = 396 files, saved as `crosswalks/{SOURCE}_{TARGET}_{WEIGHT}.csv`.
+- 14 geographies × 13 targets × 3 weights = 546 files, saved as `crosswalks/{SOURCE}_{TARGET}_{WEIGHT}.csv`.
 - All 52 states/DC/PR are selected and "Ignore census blocks with a value of 0" is unticked.
 - The download can be resumed: files that already exist are skipped. Each request is recorded in `crosswalks/_manifest.jsonl` with its row count, sha256 and source URL.
 - Retries use exponential backoff, and a circuit breaker pauses all workers when Geocorr keeps failing.
@@ -76,7 +78,7 @@ python3 -m venv .venv
 
 ### 2. Build the store
 ```bash
-.venv/bin/python -m pipeline.build_store                  # needs all 396 files
+.venv/bin/python -m pipeline.build_store                  # needs all 546 files
 .venv/bin/python -m pipeline.build_store --allow-partial
 ```
 This writes Hive-partitioned Parquet (zstd) to `data/crosswalk/weight=…/source_geo=…/target_geo=…/` and a `data/geographies.parquet` lookup table. Each row has:
@@ -171,7 +173,8 @@ brew install tippecanoe
 ```
 - **Output:** `frontend/tiles/{Geography}.pmtiles` plus a bounding-box index. The build fails if any layer's GEOIDs match the API's less than 99% (all are 99.3–100%).
 - **County, tract and block group use 2022 files**, because Geocorr codes Connecticut by its 2022 planning regions.
-- **CD120 is listed but not drawn:** Census hasn't published 120th Congress boundaries yet.
+- **CD120, SLDU and SLDL follow the legal boundaries into water:** their tiles come from TIGER/Line 2026 (Census has no 2026 cartographic files yet), so unlike the other layers they are not clipped to the shoreline and extend into lakes and the sea.
+- **Which layers can be drawn** comes from `has_boundaries` in `GET /api/v1/geographies`: true when `frontend/tiles/{token}.pmtiles` exists (folder: `CROSSWALK_TILES_DIR`). Layers without tiles are listed in the overlap list but not drawn.
 - **No build step for the app itself:** it's plain ES modules (MapLibre GL 6, PMTiles), served from `frontend/` as static files.
 
 ### 5. MCP server (for AI agents)

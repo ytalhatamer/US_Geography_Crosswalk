@@ -10,7 +10,7 @@ pytestmark = pytest.mark.anyio
 async def test_list_geographies(kit):
     cat = await kit.list_geographies()
     geos = {g.geo_type: g for g in cat.geographies}
-    assert len(geos) == 12 and cat.weights == ["Population", "LandArea", "HousingUnits"]
+    assert len(geos) == 14 and cat.weights == ["Population", "LandArea", "HousingUnits"]
     assert geos["ZCTA"].geoid_digits == 5 and not geos["ZCTA"].state_prefixed
     assert geos["County"].state_prefixed and cat.loaded_pairs == 3
     assert "ZCTA" in cat.guidance and "sum" in cat.guidance

@@ -48,7 +48,8 @@ def test_county_and_zcta_codes_overlap_but_stay_separate():
 
 def test_01001_means_autauga_or_agawam(api):
     matches = {m["geo_type"]: m["name"] for m in api.get("/api/v1/geoids/01001").json()["matches"]}
-    assert matches == {"County": "Autauga AL", "ZCTA": "Agawam, MA"}
+    assert matches == {"County": "Autauga AL", "ZCTA": "Agawam, MA",       # SLD codes are 5 characters too
+                       "SLDU": "AL Upper 001", "SLDL": "AL Lower 001"}
     zcta = api.get("/api/v1/crosswalk/ZCTA/County", params={"ids": "01001"}).json()["rows"]
     assert [(r["target_geoid"], r["target_name"]) for r in zcta] == [("25013", "Hampden MA")]
     county = api.get("/api/v1/crosswalk/County/ZCTA", params={"ids": "01001"}).json()["rows"]

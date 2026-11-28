@@ -1,6 +1,6 @@
 # Architecture
 
-US Geography Crosswalk turns Geocorr 2022's per-pair downloads into a single fast store of weighted crosswalks between 12 US geographies. It serves them through:
+US Geography Crosswalk turns Geocorr 2022's per-pair downloads into a single fast store of weighted crosswalks between 14 US geographies. It serves them through:
 - a REST API;
 - an interactive map;
 - an MCP server for AI agents.
@@ -21,7 +21,7 @@ US Geography Crosswalk turns Geocorr 2022's per-pair downloads into a single fas
 flowchart LR
   subgraph offline["Offline builds (run once / on new data)"]
     geocorr[("Geocorr 2022<br/>mcdc.missouri.edu")] --> dl["pipeline/download.py"]
-    dl --> csvs[("crosswalks/*.csv<br/>396 files")]
+    dl --> csvs[("crosswalks/*.csv<br/>546 files")]
     csvs --> bs["pipeline/build_store.py"]
     census[("Census boundary files")] --> bt["frontend/tools/build_tiles.py"]
   end
@@ -97,7 +97,7 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-  A[("Geocorr 2022 form<br/>GET /cgi-bin/broker")] -->|"12 x 11 pairs x 3 weights<br/>= 396 requests, 4-6 workers"| B["download.py"]
+  A[("Geocorr 2022 form<br/>GET /cgi-bin/broker")] -->|"14 x 13 pairs x 3 weights<br/>= 546 requests, 4-6 workers"| B["download.py"]
   B -->|"retry + circuit breaker<br/>cp1252 to UTF-8"| C[("crosswalks/SRC_TGT_WEIGHT.csv<br/>+ _manifest.jsonl")]
   C --> D["build_store.py"]
   D -->|"build GEOIDs<br/>exact afact = w / sum w<br/>afact_reverse"| E{"validation"}
@@ -122,7 +122,8 @@ flowchart LR
 ```
 
 - **Connecticut uses the 2022 files** because Geocorr codes it by its 2022 planning regions.
-- **CD120 has no published boundaries**, so it's listed in the app but not drawn.
+- **CD120, SLDU and SLDL tiles come from TIGER/Line 2026** per-state files (no 2026 cartographic files exist yet), so they are not clipped to the shoreline. Which layers can be drawn comes from the API's `has_boundaries` (a `.pmtiles` file exists); layers without tiles are listed but not drawn.
+- **SLDU/SLDL (2026 state legislative districts):** their codes can contain letters (VT `50A-1`), so GEOID checks use each geography's registry pattern, not a digit count.
 
 ## 5. Data schema
 
@@ -498,7 +499,7 @@ Each run since round 2 has had 0–1 failures, in a different case each time, al
 | Join on `(geo_type, geoid)` everywhere | County and ZCTA codes collide (1,506 shared codes) |
 | RFC 9457 errors with stable codes | Programs and agents branch on `code` and can correct themselves |
 | PMTiles served by the existing `/static` | HTTP Range works, so tiles needed no backend change |
-| CD120 listed but not drawn | Census hasn't published 120th Congress boundaries |
+| CD120/SLDU/SLDL extend into lakes and the sea | Tiles come from TIGER/Line 2026, not shoreline-clipped cartographic files |
 | School districts 2020 vintage | Geocorr's 2025 school district requests fail server-side |
 | Backend frozen; new work in separate processes | A stable API for the frontend and agents to build on |
 | MCP as a layer over REST | Agents get task-shaped tools; REST stays the interface for programs |

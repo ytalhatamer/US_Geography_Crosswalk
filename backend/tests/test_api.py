@@ -90,3 +90,16 @@ def test_etag_revalidation(client):
     assert first.headers["Cache-Control"].startswith("public")
     again = client.get("/api/v1/geographies", headers={"If-None-Match": first.headers["ETag"]})
     assert again.status_code == 304
+
+
+def test_catalog_reports_which_geographies_have_map_tiles(client, tmp_path, monkeypatch):
+    (tmp_path / "County.pmtiles").write_bytes(b"x")
+    monkeypatch.setenv("CROSSWALK_TILES_DIR", str(tmp_path))
+    geos = {g["token"]: g["has_boundaries"] for g in client.get("/api/v1/geographies").json()["geographies"]}
+    assert geos["County"] is True and geos["SLDU"] is False and len(geos) == 14
+
+
+def test_catalog_has_no_boundaries_without_a_tiles_dir(client, tmp_path, monkeypatch):
+    monkeypatch.setenv("CROSSWALK_TILES_DIR", str(tmp_path / "missing"))
+    geos = client.get("/api/v1/geographies").json()["geographies"]
+    assert not any(g["has_boundaries"] for g in geos)

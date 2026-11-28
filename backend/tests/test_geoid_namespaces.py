@@ -99,3 +99,28 @@ def test_wrong_length_ids_are_rejected(client, source, target, bad_id):
     r = client.get(f"/api/v1/crosswalk/{source}/{target}", params={"ids": bad_id})
     assert r.status_code == 422
     assert r.json()["code"] == "INVALID_GEOID" and r.json()["invalid_ids"] == [bad_id]
+
+
+@pytest.mark.parametrize("ids, expected", [(["50a-1", "50A-1", "01105"], ["50A-1", "01105"]),
+                                           (["50ADD"], ["50ADD"])])
+def test_state_legislative_district_ids_may_contain_letters(ids, expected):
+    from backend.services.crosswalk_service import clean_ids
+    assert clean_ids("SLDL", ids) == expected
+
+
+@pytest.mark.parametrize("bad", ["50A_1", "5A-1", "50A-12", "0101"])
+def test_state_legislative_district_rejects_malformed_ids(bad):
+    from backend.errors import ApiError
+    from backend.services.crosswalk_service import clean_ids
+    with pytest.raises(ApiError, match="3-character district"):
+        clean_ids("SLDU", [bad])
+
+
+def test_numeric_geographies_still_reject_letters(client):
+    r = client.get("/api/v1/crosswalk/ZCTA/County", params={"ids": "01A01"})
+    assert r.status_code == 422 and r.json()["code"] == "INVALID_GEOID"
+
+
+def test_geoid_lookup_accepts_letter_codes(client):
+    r = client.get("/api/v1/geoids/50a-1")
+    assert r.status_code == 200 and r.json()["matches"] == []

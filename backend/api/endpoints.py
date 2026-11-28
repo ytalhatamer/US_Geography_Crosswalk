@@ -5,6 +5,7 @@ Docstrings and examples here are rendered in the API reference (/reference).
 from __future__ import annotations
 
 import os
+from pathlib import Path as PathlibPath
 from typing import Annotated, Literal
 
 import duckdb
@@ -26,6 +27,8 @@ from backend.schemas import (
 )
 from backend.services import crosswalk_service as svc
 from pipeline.registry import GEOGRAPHIES, WEIGHTS
+
+DEFAULT_TILES_DIR = PathlibPath(__file__).resolve().parents[2] / "frontend" / "tiles"
 
 router = APIRouter()
 
@@ -49,17 +52,24 @@ StateFips = Annotated[str | None, Query(pattern=r"^\d{2}$",
 MAX_GET_IDS = 1000
 
 
+def tiles_dir() -> PathlibPath:
+    """Where the map's boundary tiles live (built by frontend/tools/build_tiles.py)."""
+    return PathlibPath(os.environ.get("CROSSWALK_TILES_DIR", DEFAULT_TILES_DIR))
+
+
 @router.get("/geographies", response_model=Catalog, tags=["Catalog"],
             summary="List geographies and weights",
             responses=error_responses())
 def catalog(store: StoreDep):
-    """The 12 geography types and 3 weights, with how many crosswalks are loaded.
+    """The 14 geography types and 3 weights, with how many crosswalks are loaded.
 
     Use the `token` values (e.g. `CensusTract`, `ZCTA`) in every other endpoint.
     """
+    tiles = tiles_dir()
     return {
         "geographies": [{"token": g.token, "label": g.label, "geocorr_code": g.code,
-                         "geoid_length": g.geoid_length} for g in GEOGRAPHIES],
+                         "geoid_length": g.geoid_length,
+                         "has_boundaries": (tiles / f"{g.token}.pmtiles").is_file()} for g in GEOGRAPHIES],
         "weights": [{"token": w.token, "label": w.label, "geocorr_code": w.code} for w in WEIGHTS],
         "available_pairs": len(store.available_pairs),
         "build_id": store.build_id,
@@ -91,7 +101,7 @@ def search_geographies(
             summary="Which geographies use this GEOID?",
             responses=error_responses())
 def resolve_geoid(
-    geoid: Annotated[str, Path(pattern=r"^\d{1,12}$", description="Any GEOID",
+    geoid: Annotated[str, Path(pattern=r"^[0-9A-Za-z-]{1,12}$", description="Any GEOID",
                                openapi_examples=example("01001", "County 01001 and ZCTA 01001"))],
     cur: Cursor,
 ):
@@ -99,9 +109,10 @@ def resolve_geoid(
 
     Codes are only unique **within** a type. County FIPS and ZCTA codes are both 5 digits and
     1,506 codes are both: `01001` is Autauga County, AL **and** ZCTA 01001 (Agawam, MA).
+    State legislative districts are 5 characters too (`01001` is also Alabama Senate district 1).
     Use this to check what an ID means before choosing the `source` of a crosswalk.
     """
-    return {"geoid": geoid, "matches": svc.resolve_geoid(cur, geoid)}
+    return {"geoid": geoid, "matches": svc.resolve_geoid(cur, geoid.upper())}
 
 
 @router.get("/crosswalk/{source}/{target}", response_model=CrosswalkResponse, tags=["Crosswalks"],

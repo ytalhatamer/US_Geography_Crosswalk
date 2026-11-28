@@ -30,17 +30,21 @@ def _pair_path(store: Store, weight: str, source: str, target: str) -> str:
 def clean_ids(geo_type: str, ids) -> list[str]:
     """Strip and dedupe IDs; reject any that can't be a GEOID of `geo_type`.
 
-    Only the digit count can be checked: County and ZCTA codes are both 5 digits, so a ZCTA
-    passed as a County is indistinguishable here (see resolve_geoid).
+    Only the shape can be checked: County and ZCTA codes are both 5 digits, so a ZCTA
+    passed as a County is indistinguishable here (see resolve_geoid). State legislative
+    district codes may contain letters (VT "50A-1"); they are matched case-insensitively.
     """
     geo = GEOGRAPHY_BY_TOKEN[geo_type]
-    ids = list(dict.fromkeys(i.strip() for i in ids if i and i.strip()))
-    pattern = re.compile(rf"\d{{{geo.geoid_length}}}")
+    ids = (i.strip() for i in ids if i and i.strip())
+    ids = list(dict.fromkeys(ids if geo.numeric else (i.upper() for i in ids)))
+    pattern = re.compile(geo.geoid_pattern)
     bad = [i for i in ids if not pattern.fullmatch(i)]
     if bad:
         what = (f"1 ID is not a valid {geo_type} GEOID" if len(bad) == 1
                 else f"{len(bad)} IDs are not valid {geo_type} GEOIDs")
-        raise ApiError("INVALID_GEOID", f"{what} (expected {geo.geoid_length} digits).",
+        shape = (f"{geo.geoid_length} digits" if geo.numeric
+                 else f"{geo.geoid_length} characters: 2-digit state + 3-character district")
+        raise ApiError("INVALID_GEOID", f"{what} (expected {shape}).",
                        invalid_ids=bad[:MAX_REPORTED_INVALID_IDS])
     return ids
 

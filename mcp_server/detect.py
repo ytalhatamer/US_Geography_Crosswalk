@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pipeline.registry import GEOGRAPHIES
 
 DIGITS = re.compile(r"\d+")
+CODE = re.compile(r"[0-9A-Za-z-]+")  # digits, plus letters/hyphens in state legislative district codes
 
 # Column-name hints, matched against the words of a lowercase column name.
 ID_HINTS = {
@@ -26,6 +27,8 @@ ID_HINTS = {
     "CBSA": {"cbsa", "msa", "metro"},
     "CD119": {"cd", "congress", "congressional"},
     "CD120": {"cd", "congress", "congressional"},
+    "SLDU": {"sldu", "senate", "upper", "legislative", "sld"},
+    "SLDL": {"sldl", "house", "assembly", "lower", "legislative", "sld"},
 }
 GENERIC_ID_HINTS = {"geoid", "geo", "id", "code", "fips"}
 # Checked before SUM_HINTS: "median_household_income" is an average, "total_income" a sum.
@@ -53,20 +56,34 @@ class IdCandidate:
     name_hint: bool    # the column name mentions this geography
 
 
-def id_candidates(column: str, values: list[str]) -> list[IdCandidate]:
-    """Geography types whose GEOID length fits these values (allowing one dropped leading zero).
+def fits(geo, value: str) -> bool:
+    """value has the shape of a `geo` GEOID, allowing one dropped leading zero."""
+    n = geo.geoid_length
+    return len(value) in (n, n - 1) and re.fullmatch(geo.geoid_pattern, pad(value, n)) is not None
 
-    Several types can fit: County and ZCTA are both 5 digits, so both come back and the
-    caller must check the codes against the API (and usually ask the user).
+
+def looks_like_geoid(query: str) -> bool:
+    """A digit string, or a full code of a geography that allows letters (e.g. VT SLDL 50A-1)."""
+    q = query.strip()
+    return bool(DIGITS.fullmatch(q)) or any(
+        not g.numeric and re.fullmatch(g.geoid_pattern, q.upper()) for g in GEOGRAPHIES)
+
+
+def id_candidates(column: str, values: list[str]) -> list[IdCandidate]:
+    """Geography types whose GEOID shape fits these values (allowing one dropped leading zero).
+
+    Several types can fit: County, ZCTA, CBSA and state legislative districts are all 5
+    characters, so all come back and the caller must check the codes against the API (and
+    usually ask the user).
     """
     vals = [v.strip() for v in values if v and v.strip()]
-    if not vals or not all(DIGITS.fullmatch(v) for v in vals):
+    if not vals or not all(CODE.fullmatch(v) for v in vals):
         return []
     name_words = words(column)
     out = []
     for geo in GEOGRAPHIES:
         n = geo.geoid_length
-        if all(len(v) in (n, n - 1) for v in vals):
+        if all(fits(geo, v) for v in vals):
             out.append(IdCandidate(geo.token, n, sum(len(v) == n - 1 for v in vals),
                                    bool(name_words & ID_HINTS.get(geo.token, set()))))
     return sorted(out, key=lambda c: (not c.name_hint, c.padded > 0, c.geo_type))
@@ -89,7 +106,7 @@ def is_id_column(column: str, values: list[str]) -> bool:
 
 
 def pad(geoid: str, digits: int) -> str:
-    return geoid.strip().zfill(digits)
+    return geoid.strip().upper().zfill(digits)
 
 
 def parse_number(value: str | None) -> float | None:

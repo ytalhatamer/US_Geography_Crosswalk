@@ -43,7 +43,7 @@ def test_overlaps_keep_top_rows_and_exact_counts():
 def test_overlaps_name_the_map_step():
     out = run("get_overlaps", overlaps([("UnifiedSchoolDistrict", 1, 0), ("ElementarySchoolDistrict", 0, 0),
                                         ("CD120", 1, 0)]))
-    assert out["map"] == ("Show them: call show_overlaps with target UnifiedSchoolDistrict "
+    assert out["map"] == ("Show them: call show_overlaps with target UnifiedSchoolDistrict or CD120 "
                           "(select_area County 17031 first if it isn't selected).")
 
 

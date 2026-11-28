@@ -15,9 +15,9 @@ const GEO_ARGS = {
 const NEEDS_BOUNDARIES = new Set(["select_area", "set_layer", "show_overlaps", "highlight", "fit_map"]);
 
 function geoidProblem(token, geoid) {
-  const digits = GEO[token].digits;
-  return typeof geoid === "string" && new RegExp(`^\\d{${digits}}$`).test(geoid)
-    ? null : `${JSON.stringify(geoid)} is not a ${digits}-digit ${label(token)} GEOID`;
+  const { digits, pattern } = GEO[token];
+  return typeof geoid === "string" && new RegExp(`^(?:${pattern ?? `\\d{${digits}}`})$`).test(geoid)
+    ? null : `${JSON.stringify(geoid)} is not a ${digits}-${pattern ? "character" : "digit"} ${label(token)} GEOID`;
 }
 
 /** show_result: a crosswalk (ids) or apportion (values) query the browser will run. */

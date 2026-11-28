@@ -26,6 +26,8 @@ async def run(*replies, tools=None, requests=None):
 def test_tokens_and_geoid_lengths_match_the_registry():
     from pipeline.registry import GEOGRAPHIES
     assert GEOID_LENGTHS == {g.token: g.geoid_length for g in GEOGRAPHIES}
+    from agent_service.ui_tools import LETTER_CODES
+    assert LETTER_CODES == {g.token: g.geoid_pattern for g in GEOGRAPHIES if not g.numeric}
 
 
 def test_the_tools_of_the_design():
@@ -94,8 +96,13 @@ async def test_map_tools_follow_the_data_tools_in_every_request():
     ("focus_list", {"target": "CD120", "expand": True}, None),
     ("set_view", {"mode": "reverse"}, None),
     ("clear_selection", {}, None),
-    ("show_overlaps", {"target": "CD120"}, "no map boundaries"),
-    ("highlight", {"geo_type": "CD120", "geoids": ["0106"]}, "no map boundaries"),
+    ("show_overlaps", {"target": "CD120"}, None),
+    ("highlight", {"geo_type": "CD120", "geoids": ["0106"]}, None),
+    ("focus_list", {"target": "SLDL", "expand": True}, None),
+    ("highlight", {"geo_type": "SLDU", "geoids": ["50ADD"]}, None),
+    ("show_result", {"kind": "crosswalk", "source": "SLDL", "target": "County", "ids": ["50A-1"]}, None),
+    ("show_result", {"kind": "crosswalk", "source": "SLDL", "target": "County", "ids": ["50A_1"]},
+     "5-character SLDL GEOID"),
     ("set_layer", {"geo_type": "Zip"}, "unknown geography"),
     ("select_area", {"geo_type": "ZCTA", "geoid": "2139"}, "5-digit"),
     ("fit_map", {"geo_type": "County", "geoids": []}, "1 to 500"),
@@ -108,7 +115,14 @@ def test_check_action_matches_the_browser_rules(name, args, problem):
     assert (result is None) if problem is None else (problem in result)
 
 
-async def test_an_impossible_action_is_not_sent_and_the_model_is_told():
+def test_layers_without_boundaries_can_be_listed_but_not_drawn(monkeypatch):
+    monkeypatch.setattr("agent_service.ui_tools.NO_BOUNDARIES", {"CD120"})
+    assert "no map boundaries" in check_action("show_overlaps", {"target": "CD120"})
+    assert check_action("focus_list", {"target": "CD120"}) is None
+
+
+async def test_an_impossible_action_is_not_sent_and_the_model_is_told(monkeypatch):
+    monkeypatch.setattr("agent_service.ui_tools.NO_BOUNDARIES", {"CD120"})
     seen = []
     events, _ = await run(call_reply("show_overlaps", target="CD120"), text_reply("It can't be drawn yet."),
                           requests=seen)

@@ -100,7 +100,7 @@
 - {id: docs-recompute, category: docs, question: "Why is afact recomputed instead of using Geocorr's value?", expect: {cite: [recompute, Exact afact], text: ["4 decimal|round"]}}
 - {id: docs-zeros, category: docs, question: "Do I need to keep leading zeros in GEOIDs?", expect: {cite: [GEOID, leading], text: ["leading zero"]}}
 - {id: docs-county-zcta, category: docs, question: "Why can a 5-digit code be both a county and a ZIP code?", expect: {cite: [GEOID, "01001", County vs ZCTA, ambiguous], text: ["5.digit|five.digit|both"]}}
-- {id: docs-cd120, category: docs, question: "Why can't I see 120th congressional districts on the map?", expect: {cite: [CD120, Map app, Map tile, CD 120], text: ["boundar"]}}
+- {id: docs-tiger-water, category: docs, question: "Why do state legislative and 120th congressional districts extend into lakes on the map?", expect: {cite: [CD120, SLDU, TIGER, Map tile], text: ["shoreline|TIGER"]}}
 - {id: docs-pair-error, category: docs, question: "What does the PAIR_NOT_AVAILABLE error mean?", expect: {cite: [PAIR_NOT_AVAILABLE, Errors], text: ["not (loaded|available)|isn't loaded"]}}
 - {id: docs-sum-mean, category: docs, question: "When should I use sum and when mean to move values between geographies?", expect: {cite: [method, Move your own numbers, apportion, sum], text: ["count", "rate|median|average"]}}
 - {id: docs-unassigned, category: docs, question: "What is unassigned_value in an apportion result?", expect: {cite: [unassigned, apportion, Run the API, Move your own], text: ["outside|unassigned"]}}

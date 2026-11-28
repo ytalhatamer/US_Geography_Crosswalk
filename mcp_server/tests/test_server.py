@@ -19,7 +19,7 @@ async def test_tools_have_schemas_and_annotations(kit):
         assert tools["find_geography"].annotations.read_only_hint
         assert tools["apportion_csv"].annotations.read_only_hint is False
         enum = tools["get_overlaps"].input_schema["properties"]["geo_type"]["enum"]
-        assert "ZCTA" in enum and "CD120" in enum and len(enum) == 12
+        assert "ZCTA" in enum and "CD120" in enum and len(enum) == 14
 
 
 async def test_http_mode_has_no_file_tools(kit):

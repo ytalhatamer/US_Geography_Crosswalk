@@ -35,13 +35,14 @@ GeoType = Literal[tuple(g.token for g in GEOGRAPHIES)]  # type: ignore[valid-typ
 WeightType = Literal[tuple(w.token for w in WEIGHTS)]   # type: ignore[valid-type]
 
 INSTRUCTIONS = """\
-Crosswalks between 12 US geographies (ZCTA/ZIP, county, tract, block group, place, school
-districts, PUMA, CBSA, 119th/120th congressional districts), weighted by population, housing
-units or land area (Census 2020, via Geocorr 2022).
+Crosswalks between 14 US geographies (ZCTA/ZIP, county, tract, block group, place, school
+districts, PUMA, CBSA, 119th/120th congressional districts, 2026 state legislative districts
+upper/lower), weighted by population, housing units or land area (Census 2020, via Geocorr 2022).
 
 How to work with it:
 - Resolve areas with find_geography before using codes. County and ZCTA codes are both 5 digits
-  and 1,506 codes are both (01001 = Autauga County, AL and ZCTA 01001 in Agawam, MA). If
+  and 1,506 codes are both (01001 = Autauga County, AL and ZCTA 01001 in Agawam, MA); CBSA and
+  SLDU/SLDL codes are 5 characters too (SLD codes can contain letters, e.g. VT 50A-1). If
   find_geography says `ambiguous`, ask the user which one they mean.
 - get_overlaps answers "what does this area overlap?" with population/housing/land shares.
 - To move numbers between geographies use method "sum" for counts and "mean" for rates,
@@ -75,7 +76,7 @@ def build_server(toolkit: Toolkit | None = None, *, file_tools: bool = True) -> 
 
     @mcp.tool(annotations=READ_ONLY)
     async def list_geographies() -> Catalog:
-        """List the 12 geography types (GEOID digits, an example code, whether codes start with a
+        """List the 14 geography types (GEOID length, an example code, whether codes start with a
         state FIPS) and the 3 weights, plus guidance on sum vs mean."""
         return await run(kit().list_geographies())
 

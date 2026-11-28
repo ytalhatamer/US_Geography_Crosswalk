@@ -28,13 +28,15 @@ GEOID_EXAMPLES = {
     "CBSA": ("33860", "metro area (2023); **no** state prefix"),
     "CD119": ("0101", "state + district (at-large: 00)"),
     "CD120": ("0101", "state + district (at-large: 00)"),
+    "SLDU": ("01001", "state + district (2026); may contain letters, e.g. VT `50ADD`"),
+    "SLDL": ("01105", "state + district (2026); may contain letters, e.g. VT `50A-1`"),
 }
 
 
 def _geoid_table() -> str:
     rows = "\n".join(f"| `{g.token}` | `{GEOID_EXAMPLES[g.token][0]}` ({g.geoid_length}) | "
                      f"{GEOID_EXAMPLES[g.token][1]} |" for g in GEOGRAPHIES)
-    return "| Geography | Example (digits) | Made of |\n|---|---|---|\n" + rows
+    return "| Geography | Example (length) | Made of |\n|---|---|---|\n" + rows
 
 
 DESCRIPTION = f"""
@@ -62,13 +64,15 @@ curl -o tract_county_AL.csv "http://localhost:8000/api/v1/crosswalk/CensusTract/
 
 ## GEOIDs
 
-IDs are strings of digits; keep the leading zeros (`01001`, not `1001`).
+IDs are strings of digits (state legislative districts can also contain letters and `-`); keep the
+leading zeros (`01001`, not `1001`).
 
 {_geoid_table()}
 
 > **County and ZCTA codes look the same.** Both are 5 digits, and 1,506 codes are both a county
 > and a ZCTA: `01001` is Autauga County, AL **and** ZCTA 01001 in Agawam, MA. The geography in
-> the URL (`source`/`target`) decides which one is meant. The API never mixes them, but it cannot
+> the URL (`source`/`target`) decides which one is meant. State legislative districts (`SLDU`, `SLDL`)
+> and CBSAs are 5 characters as well. The API never mixes them, but it cannot
 > tell if you sent a ZCTA where a county was expected. Check a code with
 > `GET /api/v1/geoids/{{geoid}}`. A ZCTA's first two digits are **not** a state code, which is
 > why `state` filters never match on ZCTA or CBSA codes.
