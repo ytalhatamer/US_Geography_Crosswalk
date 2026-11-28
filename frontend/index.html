@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crosswalk Map · US Geography Crosswalk</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.12.0/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="/static/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "maplibre-gl": "https://unpkg.com/maplibre-gl@6.12.0/dist/maplibre-gl.mjs",
+        "pmtiles": "https://unpkg.com/pmtiles@4.5.0/dist/esm/index.js",
+        "fflate": "https://unpkg.com/fflate@0.8.3/esm/browser.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <h1>Crosswalk Map</h1>
+    <label class="layer">Map layer
+      <select id="layer" aria-label="Map layer"></select>
+    </label>
+    <div class="search">
+      <input id="search" type="search" autocomplete="off" aria-label="Search the map layer"
+             aria-controls="search-results">
+      <ul id="search-results" hidden></ul>
+    </div>
+    <nav><a href="/reference">API docs</a></nav>
+  </header>
+  <main class="app">
+    <div id="map" role="application" aria-label="Map"></div>
+    <div id="zoom-hint" class="zoom-hint" hidden>
+      <span></span> <button type="button">Zoom in</button>
+    </div>
+    <aside class="side">
+      <div class="tabs" role="tablist" aria-label="Side panel">
+        <button type="button" role="tab" id="tab-panel" aria-controls="panel" aria-selected="true">Overlaps</button>
+        <button type="button" role="tab" id="tab-chat" aria-controls="chat" aria-selected="false" tabindex="-1">Ask</button>
+      </div>
+      <section id="result" class="target result" aria-label="Result" hidden></section>
+      <div id="panel" role="tabpanel" aria-labelledby="tab-panel" aria-live="polite"></div>
+      <section id="chat" class="chat" role="tabpanel" aria-labelledby="tab-chat" hidden></section>
+    </aside>
+  </main>
+  <script type="module" src="/static/js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "us-geography-crosswalk": {
+      "type": "stdio",
+      "command": ".venv/bin/python",
+      "args": ["-m", "mcp_server.server"],
+      "env": {
+        "CROSSWALK_API_URL": "http://localhost:8000"
+      }
+    }
+  }
+}

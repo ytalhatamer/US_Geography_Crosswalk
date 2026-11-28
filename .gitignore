@@ -205,3 +205,23 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# Downloaded Geocorr crosswalks and the built Parquet store (regenerate with pipeline/)
+crosswalks/*.csv
+crosswalks/*.part
+crosswalks/_manifest.jsonl
+!crosswalks/CensusBlockGroup_CensusTract_Population_EXAMPLE.csv
+data/
+# Backup of the previous store (kept while checking a rebuild; delete when done)
+data_old/
+.DS_Store
+
+# Map tiles and their source downloads (rebuild with frontend/tools/build_tiles.py)
+frontend/tiles/
+frontend/tools/.cache/
+
+# Local LLM runtime (MLX) - see ARCHITECTURE.md section 9
+.venv-llm/
+
+# Service logs (scripts/start_all.sh)
+logs/
